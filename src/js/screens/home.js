@@ -95,7 +95,9 @@ function savedRows(saved, recent) {
 /** The always-visible part of the sheet: title, status, quick actions. */
 function gripHtml(position) {
   return `
-    <span class="sheet-handle" aria-hidden="true"></span>
+    <button type="button" class="sheet-handle-btn" data-sheet-toggle aria-expanded="false" aria-controls="sheetBody" aria-label="${esc(t('home.sheetExpand'))}">
+      <span class="sheet-handle" aria-hidden="true"></span>
+    </button>
     <div class="sheet-head">
       <div class="grow">
         <div class="place-title" id="sheetTitle">${esc(placeTitle(position))}</div>
@@ -159,7 +161,7 @@ export async function render(view) {
     ${alert ? alertStrip(alert.title) : alertStrip('')}
     ${mapTools()}
     <div class="sheet sheet--home" id="homeSheet" role="region" aria-label="${esc(t('home.sheetLabel'))}">
-      <div class="sheet-grip" data-sheet-grip role="button" tabindex="0" aria-expanded="false" aria-controls="sheetBody" aria-label="${esc(t('home.sheetExpand'))}">
+      <div class="sheet-grip" data-sheet-grip>
         ${gripHtml(position)}
       </div>
       <div class="sheet-body" data-sheet-body id="sheetBody">
@@ -175,7 +177,8 @@ export async function render(view) {
   sheetController = createSheet(sheet, {
     initial: 'collapsed',
     onChange: (state) => {
-      grip?.setAttribute('aria-label', state === 'collapsed' ? t('home.sheetExpand') : t('home.sheetCollapse'));
+      const toggle = sheet.querySelector('[data-sheet-toggle]');
+      toggle?.setAttribute('aria-label', state === 'collapsed' ? t('home.sheetExpand') : t('home.sheetCollapse'));
     }
   });
 
@@ -237,6 +240,14 @@ export async function render(view) {
       permission = err.code === GEO.DENIED ? GEO.DENIED : err.code === GEO.INSECURE ? GEO.INSECURE : GEO.UNAVAILABLE;
       paintSheet(lastPosition());
       toast(err.message || t('error.locationUnavailable'), 'bad');
+      if (permission === GEO.DENIED || permission === GEO.INSECURE) {
+        modal({
+          title: t(permission === GEO.DENIED ? 'home.locationDeniedTitle' : 'home.insecureTitle'),
+          body: `<p>${esc(permissionHelp())}</p>`,
+          confirmText: t('app.done'),
+          cancelText: ''
+        });
+      }
     } finally {
       if (button) button.disabled = false;
     }

@@ -15,8 +15,13 @@ Never commit real values. `.env` is ignored by Git. The browser bundle may conta
 | `VITE_MAP_TERRAIN_URL` | no | optional | 3D mode still tilts the map, without terrain elevation. |
 | `VITE_MAP_ATTRIBUTION` | no | optional | Provider attribution text. |
 | `VITE_RIDE_TARIFF_JSON` | no | optional | Vehicles show "Fare on request" until a tariff is configured. |
+| `VITE_APP_URL` | no | recommended | Public HTTPS origin, no trailing slash. Builds the canonical link and absolute share-image URL. When empty, an HTTPS deployment uses its own origin. |
 
 Map style URLs must be licensed for your traffic volume, caching and commercial use. Do not point them at scraped tiles.
+
+## Secure origin for location
+
+Geolocation works only on HTTPS, or on `localhost`. Plain HTTP on a LAN address cannot show the permission prompt. CHOLWAY detects this and shows a "Location needs HTTPS" state; the map stays usable. Use `npm run dev:https` for phone testing, and HTTPS in production.
 
 ## Render API (`server/`)
 

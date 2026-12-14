@@ -59,7 +59,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const cy = box.y + 12;
     await page.mouse.move(cx, cy);
     await page.mouse.down();
-    for (let i = 1; i <= 10; i += 1) await page.mouse.move(cx, cy - i * 22);
+    for (let i = 1; i <= 10; i += 1) {
+      await page.mouse.move(cx, cy - i * 16);
+      await wait(20);
+    }
     await page.mouse.up();
     await wait(500);
     const afterUp = await page.evaluate(() => ({
@@ -74,7 +77,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const cy2 = box2.y + 12;
     await page.mouse.move(cx2, cy2);
     await page.mouse.down();
-    for (let i = 1; i <= 12; i += 1) await page.mouse.move(cx2, cy2 + i * 24);
+    for (let i = 1; i <= 14; i += 1) {
+      await page.mouse.move(cx2, cy2 + i * 22);
+      await wait(20);
+    }
     await page.mouse.up();
     await wait(500);
     const afterDown = await page.evaluate(() => ({
@@ -87,7 +93,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const zoomBefore = Number(await page.evaluate(() => document.querySelector('#map').dataset.zoom || 0));
     await page.mouse.move(size.width / 2, Math.round(size.height * 0.3));
     await page.mouse.down();
-    for (let i = 1; i <= 8; i += 1) await page.mouse.move(size.width / 2 - i * 12, Math.round(size.height * 0.3) + i * 6);
+    for (let i = 1; i <= 8; i += 1) {
+      await page.mouse.move(size.width / 2 - i * 12, Math.round(size.height * 0.3) + i * 6);
+      await wait(16);
+    }
     await page.mouse.up();
     await wait(700);
     const mapCenterAfter = await page.evaluate(() => document.querySelector('#map').dataset.center);
@@ -110,10 +119,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
     if (size.width === 390) {
       await page.screenshot({ path: 'tmp-home-collapsed.png' });
-      // Expand to full for a second shot.
-      await page.evaluate(() => document.querySelector('[data-sheet-grip]').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })));
-      await wait(600);
+      // Expand with the keyboard path (same as a handle tap cycle).
+      await page.focus('[data-sheet-toggle]');
+      await page.keyboard.press('End');
+      await wait(700);
       await page.screenshot({ path: 'tmp-home-full.png' });
+      await page.keyboard.press('Home');
+      await wait(500);
     }
     await page.close();
   }

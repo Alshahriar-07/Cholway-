@@ -12,6 +12,7 @@ function clamp(value, min, max) {
 
 export function createSheet(sheet, { initial = 'collapsed', onChange } = {}) {
   const grip = sheet?.querySelector('[data-sheet-grip]');
+  const toggle = sheet?.querySelector('[data-sheet-toggle]') || grip;
   const body = sheet?.querySelector('[data-sheet-body]');
   const parent = sheet?.parentElement;
   if (!sheet || !grip) return null;
@@ -26,9 +27,13 @@ export function createSheet(sheet, { initial = 'collapsed', onChange } = {}) {
 
   function measure() {
     const vh = parent?.clientHeight || window.innerHeight;
-    const full = Math.max(200, vh - 10);
+    const parentBottom = parent?.getBoundingClientRect().bottom ?? window.innerHeight;
+    // Distance from the sheet bottom edge to the bottom of its container:
+    // the tab bar, its offset and the safe-area padding live inside it.
+    const bottomOffset = Math.max(0, parentBottom - sheet.getBoundingClientRect().bottom);
+    const full = Math.max(200, Math.round(vh - bottomOffset - 8));
     const collapsed = Math.min(Math.round(grip.offsetHeight) + 2, Math.round(vh * 0.5));
-    const half = Math.min(full, Math.max(collapsed + 110, Math.round(vh * 0.46)));
+    const half = Math.min(full, Math.max(collapsed + 110, Math.round(full * 0.55)));
     metrics = { vh, collapsed, half, full };
     return metrics;
   }
@@ -49,7 +54,7 @@ export function createSheet(sheet, { initial = 'collapsed', onChange } = {}) {
     sheet.classList.toggle('is-dragging', !animate);
     setHeight(heightOf(next));
     if (body) body.style.overflowY = next === 'collapsed' ? 'hidden' : 'auto';
-    grip.setAttribute('aria-expanded', String(next !== 'collapsed'));
+    toggle.setAttribute('aria-expanded', String(next !== 'collapsed'));
     onChange?.(next);
   }
 
@@ -77,7 +82,8 @@ export function createSheet(sheet, { initial = 'collapsed', onChange } = {}) {
     setTimeout(() => {
       suppressClick = false;
     }, 60);
-    const projected = current + velocity * 140;
+    // Clamp a flick so one gesture moves at most one step past the finger.
+    const projected = current + clamp(velocity, -3, 3) * 140;
     const candidates = ORDER.map((name) => ({ name, height: heightOf(name) }));
     let target = candidates.reduce((best, item) =>
       Math.abs(item.height - projected) < Math.abs(best.height - projected) ? item : best
@@ -129,9 +135,17 @@ export function createSheet(sheet, { initial = 'collapsed', onChange } = {}) {
     finishDrag(event);
   }
 
+  function onPointerCancel(event) {
+    if (!drag) return;
+    drag.velocity = 0;
+    finishDrag(event);
+  }
+
   function onGripClick(event) {
     if (suppressClick) return;
-    if (event.target.closest('button, a, input, textarea, select')) return;
+    // The toggle button already ran its own handler.
+    if (event.currentTarget === grip && event.target.closest('[data-sheet-toggle]')) return;
+    if (event.currentTarget === grip && event.target.closest('button, a, input, textarea, select')) return;
     if (state === 'collapsed') apply('half');
     else if (state === 'half') apply('full');
     else apply('collapsed');
@@ -161,9 +175,10 @@ export function createSheet(sheet, { initial = 'collapsed', onChange } = {}) {
   grip.addEventListener('pointerdown', onPointerDown);
   grip.addEventListener('pointermove', onPointerMove);
   grip.addEventListener('pointerup', onPointerUp);
-  grip.addEventListener('pointercancel', onPointerUp);
+  grip.addEventListener('pointercancel', onPointerCancel);
   grip.addEventListener('click', onGripClick);
-  grip.addEventListener('keydown', onKeyDown);
+  toggle.addEventListener('click', onGripClick);
+  toggle.addEventListener('keydown', onKeyDown);
   window.addEventListener('resize', onResize);
   window.visualViewport?.addEventListener('resize', onResize);
 
@@ -175,9 +190,10 @@ export function createSheet(sheet, { initial = 'collapsed', onChange } = {}) {
     grip.removeEventListener('pointerdown', onPointerDown);
     grip.removeEventListener('pointermove', onPointerMove);
     grip.removeEventListener('pointerup', onPointerUp);
-    grip.removeEventListener('pointercancel', onPointerUp);
+    grip.removeEventListener('pointercancel', onPointerCancel);
     grip.removeEventListener('click', onGripClick);
-    grip.removeEventListener('keydown', onKeyDown);
+    toggle.removeEventListener('click', onGripClick);
+    toggle.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('resize', onResize);
     window.visualViewport?.removeEventListener('resize', onResize);
     if (cleanupActive === destroy) cleanupActive = null;

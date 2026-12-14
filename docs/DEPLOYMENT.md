@@ -59,6 +59,8 @@ Browser gets `VITE_LIVE_API_BASE_URL=https://<worker>`.
 
 Alternative hosts: Cloudflare Pages or Render static site work with the same build. Do not serve `index.html` for `/assets/*` or `/data/*` (rewrites in `vercel.json` exclude them).
 
+Set `VITE_APP_URL` to the public HTTPS origin. It fills the canonical link and makes the social preview image absolute (`/assets/social-preview.png`). Geolocation needs HTTPS: do not deploy over plain HTTP, and never test GPS through a LAN `http://` address.
+
 ## 5. Claude
 
 1. Create an Anthropic API key.
@@ -101,3 +103,4 @@ No map style ships by default. Choose a provider whose terms cover your traffic:
 | Satellite reports unavailable | `VITE_MAP_SATELLITE_STYLE_URL` empty. |
 | CORS error in the console | Origin missing from `ALLOWED_ORIGIN` (Render) or worker config. |
 | Empty map only | Style URL blocked/offline. The app shows a fallback and keeps local features. |
+| "Location needs HTTPS" | The page is on plain HTTP. Use the HTTPS origin, or reset the site permission after a previous denial. |

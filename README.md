@@ -38,6 +38,16 @@ npm run dev          # http://localhost:5173
 
 The app runs with no backend: it uses `public/data/transit.json`, IndexedDB and the service worker.
 
+### Test location on a phone
+
+Browsers allow GPS only on a secure origin: HTTPS, or `localhost` on the same machine. A plain `http://192.168.x.x` address cannot open the permission prompt, and CHOLWAY says so instead of pretending.
+
+```bash
+npm run dev:https    # https://<your-lan-ip>:5173, self-signed certificate
+```
+
+Open the HTTPS address on the phone and accept the one-time certificate warning. Then tap the location control and allow access. If you denied the permission earlier, reset it for that site in the browser settings, then reload. Production deploys must stay on HTTPS.
+
 Optional API (separate terminal):
 
 ```bash
@@ -60,7 +70,8 @@ npm run preview      # http://localhost:4173 — service worker is active here
 
 Copy `.env.example` to `.env` and fill what you have. Empty values switch a feature to a clearly labelled, non-operational state — they never fake success.
 
-- Browser-safe only: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_API_BASE_URL`, `VITE_LIVE_API_BASE_URL`, `VITE_MAP_STYLE_URL`, optional `VITE_MAP_SATELLITE_STYLE_URL`, `VITE_MAP_TERRAIN_URL`, `VITE_RIDE_TARIFF_JSON`.
+- Browser-safe only: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_API_BASE_URL`, `VITE_LIVE_API_BASE_URL`, `VITE_MAP_STYLE_URL`, optional `VITE_MAP_SATELLITE_STYLE_URL`, `VITE_MAP_TERRAIN_URL`, `VITE_RIDE_TARIFF_JSON`, `VITE_APP_URL`.
+- `VITE_APP_URL` is the public HTTPS origin. It makes the canonical link and the share image URL absolute. Without it, an HTTPS deploy uses its own origin.
 - Server only: `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`. Never put these in `VITE_*`.
 - Full list with owners and effects: [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md).
 
