@@ -105,7 +105,7 @@ begin
     count(*) filter (where vote = 'still_here'),
     count(*) filter (where vote = 'resolved'),
     count(*) filter (where vote = 'incorrect'),
-    now() - created_at
+    now() - r.created_at
   into still_count, resolved_count, incorrect_count, age
   from public.report_votes v
   join public.community_reports r on r.id = v.report_id
@@ -158,6 +158,7 @@ create table if not exists public.rides (
   quoted_fare_low numeric(10,2),
   quoted_fare_high numeric(10,2),
   quote_sample boolean not null default true,
+  contact_phone text,
   fare_bdt numeric(10,2),
   distance_m integer,
   vehicle_plate text,
@@ -174,6 +175,16 @@ create table if not exists public.rides (
 create index if not exists rides_passenger_idx on public.rides (passenger_id, created_at desc);
 create index if not exists rides_rider_idx on public.rides (rider_id, created_at desc);
 create index if not exists rides_status_idx on public.rides (status, created_at desc);
+
+-- Existing projects created before the contact number was added.
+alter table public.rides add column if not exists contact_phone text;
+do $$
+begin
+  alter table public.rides add constraint rides_contact_phone_format
+    check (contact_phone is null or contact_phone ~ '^\+8801[3-9][0-9]{8}$');
+exception
+  when duplicate_object then null;
+end $$;
 
 drop trigger if exists rides_touch on public.rides;
 create trigger rides_touch before update on public.rides
@@ -244,6 +255,10 @@ drop policy if exists "profiles read own" on public.profiles;
 create policy "profiles read own" on public.profiles for select using (auth.uid() = id);
 drop policy if exists "profiles update own" on public.profiles;
 create policy "profiles update own" on public.profiles for update using (auth.uid() = id) with check (auth.uid() = id);
+-- The signup trigger normally creates the row. This policy also lets a signed-in
+-- user create their own profile if the trigger was not installed.
+drop policy if exists "profiles insert own" on public.profiles;
+create policy "profiles insert own" on public.profiles for insert with check (auth.uid() = id);
 
 drop policy if exists "settings owner" on public.user_settings;
 create policy "settings owner" on public.user_settings for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
@@ -262,6 +277,8 @@ drop policy if exists "votes public read" on public.report_votes;
 create policy "votes public read" on public.report_votes for select using (true);
 drop policy if exists "votes owner insert" on public.report_votes;
 create policy "votes owner insert" on public.report_votes for insert with check (auth.uid() = user_id);
+drop policy if exists "votes owner update" on public.report_votes;
+create policy "votes owner update" on public.report_votes for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
 drop policy if exists "votes owner delete" on public.report_votes;
 create policy "votes owner delete" on public.report_votes for delete using (auth.uid() = user_id);
 -- Voting requires an existing, visible report; the composite primary key
@@ -278,6 +295,39 @@ drop policy if exists "ride events participant read" on public.ride_events;
 create policy "ride events participant read" on public.ride_events for select using (
   exists (select 1 from public.rides r where r.id = ride_events.ride_id and (r.passenger_id = auth.uid() or r.rider_id = auth.uid()))
 );
+drop policy if exists "ride events participant insert" on public.ride_events;
+create policy "ride events participant insert" on public.ride_events for insert with check (
+  actor_id = auth.uid()
+  and exists (select 1 from public.rides r where r.id = ride_events.ride_id and (r.passenger_id = auth.uid() or r.rider_id = auth.uid()))
+);
+
+-- A passenger may cancel only their own open ride. RLS still gives clients no
+-- general update policy, so this function is the only client-writable path.
+create or replace function public.cancel_ride(p_ride_id uuid, p_reason text default 'passenger_cancelled')
+returns public.rides
+language plpgsql security definer set search_path = public as $$
+declare
+  updated public.rides;
+begin
+  if auth.uid() is null then
+    raise exception 'AUTH_REQUIRED' using errcode = 'P0001';
+  end if;
+  update public.rides
+     set status = 'cancelled',
+         cancelled_at = now(),
+         cancel_reason = left(coalesce(nullif(p_reason, ''), 'passenger_cancelled'), 120)
+   where id = p_ride_id
+     and passenger_id = auth.uid()
+     and status not in ('completed', 'cancelled')
+  returning * into updated;
+  if updated.id is null then
+    raise exception 'RIDE_NOT_CANCELLABLE' using errcode = 'P0001';
+  end if;
+  return updated;
+end $$;
+
+revoke all on function public.cancel_ride(uuid, text) from public, anon;
+grant execute on function public.cancel_ride(uuid, text) to authenticated;
 
 drop policy if exists "rider profile owner" on public.rider_profiles;
 create policy "rider profile owner" on public.rider_profiles for all using (auth.uid() = user_id) with check (auth.uid() = user_id);

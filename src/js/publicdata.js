@@ -115,7 +115,7 @@ function isFresh(entry, at = Date.now()) {
  * Resolves with `{ rows, source, updatedAt, attribution, stale }`.
  * `source` is 'osm', 'cache' or 'none'. Rows are always unverified.
  */
-export async function nearbyPublicStops({ lat, lon, radius = DEFAULT_RADIUS_METERS, force = false } = {}) {
+export async function nearbyPublicStops({ lat, lon, radius = DEFAULT_RADIUS_METERS, force = false, signal = null } = {}) {
   if (!validPoint(lat, lon)) {
     return { rows: [], source: 'none', updatedAt: null, attribution: OSM_ATTRIBUTION, stale: false };
   }
@@ -154,6 +154,11 @@ export async function nearbyPublicStops({ lat, lon, radius = DEFAULT_RADIUS_METE
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const forwardAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', forwardAbort, { once: true });
+  }
   try {
     const payload = await queryOverpass(origin, safeRadius, controller.signal);
     const seen = new Set();
@@ -170,7 +175,8 @@ export async function nearbyPublicStops({ lat, lon, radius = DEFAULT_RADIUS_METE
     const updatedAt = new Date().toISOString();
     await cacheSet(CACHE_ID, { rows, center: origin, radius: safeRadius, updatedAt, attribution: OSM_ATTRIBUTION }).catch(() => {});
     return { rows, source: 'osm', updatedAt, attribution: OSM_ATTRIBUTION, stale: false };
-  } catch {
+  } catch (err) {
+    if (controller.signal.aborted && signal?.aborted) throw err;
     // Keep what we already had. Never invent a stop.
     return {
       rows: cacheRows(cachedRows, origin),
@@ -181,6 +187,7 @@ export async function nearbyPublicStops({ lat, lon, radius = DEFAULT_RADIUS_METE
     };
   } finally {
     clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', forwardAbort);
   }
 }
 
@@ -218,13 +225,15 @@ async function queryOverpass(origin, radius, signal) {
  * dataset does not contain. One request at a time, at most about one per
  * second, cached for offline use. Results are unverified.
  */
-export async function searchPublicPlaces(query, { limit = 8, near = null } = {}) {
+export async function searchPublicPlaces(query, { limit = 8, near = null, signal = null, language = 'en' } = {}) {
   const term = cleanText(query);
   const empty = { rows: [], source: 'none', updatedAt: null, attribution: OSM_ATTRIBUTION, stale: false };
   if (term.length < 3) return empty;
+  if (signal?.aborted) throw new DOMException('Search cancelled', 'AbortError');
   const bias = near && validPoint(Number(near.lat), Number(near.lon)) ? near : null;
   const biasKey = bias ? `${bias.lat.toFixed(1)},${bias.lon.toFixed(1)}` : 'none';
-  const cacheId = `osmSearch:${term.toLowerCase()}:${biasKey}`;
+  const locale = language === 'bn' ? 'bn,en' : 'en,bn';
+  const cacheId = `osmSearch:${term.toLowerCase()}:${biasKey}:${locale}`;
   let cached = null;
   try {
     cached = await cacheGet(cacheId);
@@ -240,15 +249,21 @@ export async function searchPublicPlaces(query, { limit = 8, near = null } = {})
 
   const wait = NOMINATIM_MIN_GAP_MS - (Date.now() - lastNominatimAt);
   if (wait > 0) await sleep(wait);
+  if (signal?.aborted) throw new DOMException('Search cancelled', 'AbortError');
   lastNominatimAt = Date.now();
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const forwardAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', forwardAbort, { once: true });
+  }
   try {
     const box = bias
-      ? `&viewbox=${(bias.lon - 0.7).toFixed(4)},${(bias.lat + 0.7).toFixed(4)},${(bias.lon + 0.7).toFixed(4)},${(bias.lat - 0.7).toFixed(4)}`
+      ? `&viewbox=${(bias.lon - 0.7).toFixed(4)},${(bias.lat + 0.7).toFixed(4)},${(bias.lon + 0.7).toFixed(4)},${(bias.lat - 0.7).toFixed(4)}&bounded=0`
       : '';
-    const url = `${NOMINATIM_ENDPOINT}?format=jsonv2&limit=${Math.min(Math.max(limit, 1), 10)}&accept-language=en${box}&q=${encodeURIComponent(term)}`;
+    const url = `${NOMINATIM_ENDPOINT}?format=jsonv2&addressdetails=1&limit=${Math.min(Math.max(limit, 1), 10)}&accept-language=${encodeURIComponent(locale)}&countrycodes=bd${box}&q=${encodeURIComponent(term)}`;
     const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: controller.signal });
     if (!res.ok) throw new Error(`nominatim-${res.status}`);
     const payload = await res.json();
@@ -259,10 +274,12 @@ export async function searchPublicPlaces(query, { limit = 8, near = null } = {})
     const updatedAt = new Date().toISOString();
     await cacheSet(cacheId, { rows, query: term, updatedAt, attribution: OSM_ATTRIBUTION }).catch(() => {});
     return { rows, source: 'osm', updatedAt, attribution: OSM_ATTRIBUTION, stale: false };
-  } catch {
+  } catch (err) {
+    if (controller.signal.aborted && signal?.aborted) throw err;
     return cached ? { rows: cached.rows || [], source: 'cache', updatedAt: cached.updatedAt, attribution: OSM_ATTRIBUTION, stale: true } : empty;
   } finally {
     clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', forwardAbort);
   }
 }
 

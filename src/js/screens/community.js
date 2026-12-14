@@ -67,6 +67,11 @@ export async function render(view) {
 
   function paint(result) {
     if (!rows.length) {
+      if (result?.source === 'unavailable') {
+        feed.innerHTML = notice(esc(t('community.loadError')), 'warn', 'offline');
+        if (result.error) feed.insertAdjacentHTML('beforeend', `<p class="hint-line">${esc(result.error)}</p>`);
+        return;
+      }
       feed.innerHTML = emptyState(t('community.emptyTitle'), t('community.emptyHint'), 'flag');
       feed.insertAdjacentHTML('afterbegin', `<p class="hint-line">${esc(t('community.info'))}</p>`);
       return;

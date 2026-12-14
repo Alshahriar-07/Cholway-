@@ -62,6 +62,6 @@ Bucket `report-photos` (public read). Upload path must start with the user's id 
 ## Operational notes
 
 - Keep `SUPABASE_SERVICE_ROLE_KEY` on the server only. Rotate it if it ever appears in a client bundle or log.
-- Enable email auth in Supabase → Authentication → Providers. For magic-link codes, keep the Site URL and redirect URLs equal to the deployed app origin.
+- Enable email auth in Supabase → Authentication → Providers. The app uses email + password only; the signup confirmation link requires Site URL and Redirect URLs to match the deployed app origin. Disable phone auth.
 - Free-tier projects can pause. The frontend keeps working from cache and shows honest offline states.
 - Transport data is **not** stored in Postgres at this stage. It is versioned JSON served by the Render API (see [DATA_MODEL.md](DATA_MODEL.md)). If you later move it into Supabase, keep the same route/stop fields and point `server/src/index.js` at the new reader; the routing engine needs no change.

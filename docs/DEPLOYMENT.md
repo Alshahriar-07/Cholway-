@@ -6,7 +6,7 @@ Order: Supabase → Render → Cloudflare → Vercel → Claude → map provider
 
 1. Create a project and keep the URL, anon key and service-role key.
 2. Run `supabase/schema.sql` in the SQL editor.
-3. Authentication → Providers → Email: enable it. Set Site URL to the production origin and add it to redirect URLs (`https://your-app.vercel.app`). Magic links and one-time codes use this.
+3. Authentication → Providers → Email: enable it. Keep email confirmation on; the app uses email + password only, so the confirmation/recovery links use the Site URL and redirect URLs (`https://cholway.vercel.app/**`). Phone auth stays disabled.
 4. Storage: the schema creates the `report-photos` bucket and its policies.
 5. Test: sign in with an email, then confirm `profiles` and `user_settings` have a row.
 
@@ -52,7 +52,7 @@ Browser gets `VITE_LIVE_API_BASE_URL=https://<worker>`.
 ## 4. Vercel frontend
 
 1. Import the repository. Framework Vite, build `npm run build`, output `dist` (`vercel.json` already sets this).
-2. Add the `VITE_*` variables for the production environment.
+2. Add the `VITE_*` variables for the production environment: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_API_BASE_URL=https://cholway.onrender.com/api/v1`, `VITE_LIVE_API_BASE_URL` (after the Worker exists), `VITE_APP_URL=https://cholway.vercel.app`, `VITE_MAP_STYLE_URL`.
 3. Deploy. `vercel.json` adds SPA rewrites, cache headers, CSP and security headers.
 4. Set the same origin in Render `ALLOWED_ORIGIN` and Worker `ALLOWED_ORIGIN`.
 5. Check the PWA: open DevTools → Application → Service Workers (active), clear the cache, load once online, then go offline and reload. The map shell and data must still work.
@@ -85,10 +85,11 @@ No map style ships by default. Choose a provider whose terms cover your traffic:
 
 ## 7. Post-deploy verification
 
-- [ ] `/health` on Render shows `dataset.routes > 0` and expected service booleans.
+- [ ] `/health` on Render returns 200 and reports the service booleans you configured. `dataset.routes` is `0` until verified transport records are added; that is expected.
+- [ ] Preflight works: `curl -i -X OPTIONS https://cholway.onrender.com/api/v1/plan -H "Origin: https://cholway.vercel.app" -H "Access-Control-Request-Method: POST"` returns 204 with `Access-Control-Allow-Origin: https://cholway.vercel.app`.
 - [ ] Sign-in works and `profiles` rows appear.
 - [ ] A community report and two votes appear with the correct status.
-- [ ] Ride booking returns a `requested` ride (needs the service role key).
+- [ ] Ride booking returns a `requested` ride with `contact_phone`; Rider Mode additionally needs the service-role key.
 - [ ] Rider online toggle returns `ok: true` from the worker.
 - [ ] Offline reload serves the app shell and route planning still works.
 - [ ] No secret appears in the browser bundle: search `dist/` for `service_role` and your key prefixes.

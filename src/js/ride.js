@@ -13,7 +13,7 @@ export function rideAvailability() {
   return { available: true, reason: '' };
 }
 
-export async function requestRide({ pickup, destination, vehicle, quote }) {
+export async function requestRide({ pickup, destination, vehicle, quote, contactPhone }) {
   const status = rideAvailability();
   if (!status.available) throw new ApiError(status.reason, 'RIDE_UNAVAILABLE');
   return api.createRide({
@@ -22,7 +22,8 @@ export async function requestRide({ pickup, destination, vehicle, quote }) {
     vehicle,
     quotedFareLow: quote?.low ?? null,
     quotedFareHigh: quote?.high ?? null,
-    quoteSample: false
+    quoteSample: false,
+    contactPhone: contactPhone || null
   });
 }
 

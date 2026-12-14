@@ -7,8 +7,9 @@ workers_dev = true
 enabled = true
 
 [vars]
-# Comma-separated production origins. Set the real Vercel origin before deploy.
-ALLOWED_ORIGIN = "http://localhost:5173"
+# Comma-separated allowed browser origins. The production site is included in
+# code as a fallback, but set it here explicitly.
+ALLOWED_ORIGIN = "https://cholway.vercel.app,http://localhost:5173"
 
 [[durable_objects.bindings]]
 name = "RIDE_ROOM"

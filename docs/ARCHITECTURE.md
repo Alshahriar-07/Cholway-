@@ -8,7 +8,7 @@ Browser (Vite SPA + PWA)
   ├─ Transit dataset: IndexedDB/bundled cache first → Render API refresh
   ├─ Public places and stops → OpenStreetMap (Overpass, Nominatim), cached
   ├─ Community / reports / votes → Supabase (RLS) or Render API, offline queue fallback
-  ├─ Auth → Supabase (email code or password)
+  ├─ Auth → Supabase (email + password; confirmation link at signup)
   └─ Live presence and ride tracking → Cloudflare Worker (real GPS only)
         └─ Durable Object per ride stores the latest genuine location
 ```
@@ -49,7 +49,7 @@ Fares come from each route record. Missing fares stay `null` and render `তথ�
 ## Backend
 
 - Express on Render. Reads `server/data/transit.json` (kept in sync by `npm run sync:data`), validates stop references at startup, and exposes transport, planning, community, ride, rider and AI endpoints.
-- Supabase REST is called server-side. Anonymous/user-token calls read community data; the service role writes rides and rider state.
+- Supabase REST is called server-side. Anonymous/user-token calls read community data; the service role writes rider state and is preferred for rides. Without it, ride creation and status use the passenger's token and RLS.
 - The AI provider (Claude by default) receives a trimmed JSON of an engine-produced journey and is instructed to explain only, never to add facts.
 - Cloudflare Worker validates Supabase tokens, accepts genuine coordinates, stores them in a per-ride Durable Object, and returns distance-only proximity data.
 

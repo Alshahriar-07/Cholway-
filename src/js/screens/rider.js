@@ -23,11 +23,14 @@ export async function render(view) {
   let radius = Number(settings.riderRadiusKm) || 10;
   let vehicle = settings.riderVehicle || 'motorcycle';
   const signedIn = !!state.user;
-  const configured = apiConfigured && liveConfigured;
+  // Rider requests and availability live on the REST API. The Worker is only
+  // for live GPS streaming, so its absence must not disable Rider Mode.
+  const configured = apiConfigured;
 
   view.innerHTML = `<div class="page" aria-label="${esc(t('rider.title'))}">
     <div class="page-head"><h1 class="page-title">${esc(t('rider.title'))}</h1></div>
     ${!configured ? notice(esc(t('rider.configure')), 'warn') : ''}
+    ${configured && !liveConfigured ? notice(esc(t('rider.liveUnavailable')), '', 'info') : ''}
     ${!signedIn ? `${notice(esc(t('rider.signIn')), '')}<button type="button" class="btn btn-secondary btn-block mt-sm" id="riderSignIn">${esc(t('profile.signIn'))}</button>` : ''}
 
     <button type="button" class="rider-toggle ${online ? '' : 'off'} mt" id="toggle" ${configured && signedIn ? '' : 'disabled'}>
@@ -55,8 +58,9 @@ export async function render(view) {
   view.querySelector('#toggle').addEventListener('click', async () => {
     if (online) {
       online = false;
-      await saveSettings({ riderOnline: false });
+      await saveSettings({ riderOnline: false, shareLocation: false });
       await updateAvailability();
+      if (liveConfigured) live.presence({ online: false }).catch(() => {});
       render(view);
       return;
     }
@@ -64,10 +68,15 @@ export async function render(view) {
     if (!ok) return;
     try {
       const pos = await locate();
+      // The REST API is authoritative for availability: it fails honestly when
+      // the server has no service-role key instead of pretending to be online.
+      await updateAvailability({ position: pos, strict: true });
       await saveSettings({ riderOnline: true, shareLocation: true, riderArea: area, riderRadiusKm: radius, riderVehicle: vehicle });
       online = true;
-      await live.presence({ online: true, area, lat: pos.lat, lon: pos.lon, vehicle });
-      await live.location({ lat: pos.lat, lon: pos.lon, heading: pos.heading, speed: pos.speed, at: pos.at });
+      if (liveConfigured) {
+        live.presence({ online: true, area, lat: pos.lat, lon: pos.lon, vehicle }).catch(() => {});
+        live.location({ lat: pos.lat, lon: pos.lon, heading: pos.heading, speed: pos.speed, at: pos.at }).catch(() => {});
+      }
       toast(t('rider.online'), 'good');
       render(view);
     } catch (err) {
@@ -108,14 +117,20 @@ export async function render(view) {
     }
   });
 
-  async function updateAvailability() {
+  async function updateAvailability({ position = null, strict = false } = {}) {
     if (!configured || !signedIn) return;
-    try {
-      const pos = await locate({ center: false });
-      await api.riderAvailability({ online, lat: pos.lat, lon: pos.lon, area, radiusKm: radius, vehicle });
-    } catch {
-      /* silent: the dashboard shows connection state */
+    const payload = { online, area, radiusKm: radius, vehicle };
+    if (position) {
+      payload.lat = position.lat;
+      payload.lon = position.lon;
     }
+    if (strict) {
+      await api.riderAvailability(payload);
+      return;
+    }
+    await api.riderAvailability(payload).catch(() => {
+      /* silent: the dashboard shows the connection state */
+    });
   }
 
   async function loadDashboard() {
@@ -130,8 +145,12 @@ export async function render(view) {
       const dashboard = data?.rider || data || {};
       const earnings = view.querySelector('#earnings');
       const rides = view.querySelector('#rides');
-      if (earnings) earnings.textContent = dashboard.todayEarnings != null ? `৳${dashboard.todayEarnings}` : '—';
-      if (rides) rides.textContent = dashboard.todayRides != null ? String(dashboard.todayRides) : '—';
+      // The API returns todayEarningsBdt/ridesToday. Older payloads used
+      // todayEarnings/todayRides; accept both instead of showing a blank.
+      const earningsValue = dashboard.todayEarningsBdt ?? dashboard.todayEarnings;
+      const ridesValue = dashboard.ridesToday ?? dashboard.todayRides;
+      if (earnings) earnings.textContent = earningsValue != null ? `৳${Number(earningsValue)}` : '—';
+      if (rides) rides.textContent = ridesValue != null ? String(ridesValue) : '—';
       const requests = dashboard.requests || dashboard.openRequests || [];
       if (!requests.length) {
         host.innerHTML = emptyState(t('rider.noRequests'), '', 'clock');
@@ -160,7 +179,10 @@ export async function render(view) {
         });
       });
     } catch (err) {
-      host.innerHTML = notice(esc(err.message || t('error.network')), 'warn');
+      host.innerHTML = notice(
+        esc(err?.code === 'RIDERS_NOT_CONFIGURED' ? t('rider.unavailable') : err.message || t('error.network')),
+        'warn'
+      );
     }
   }
 

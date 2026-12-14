@@ -10,11 +10,33 @@ import { explainJourney, aiConfigured, AiError } from './ai.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DATA_PATH = process.env.TRANSIT_DATA_PATH || path.resolve(here, '../data/transit.json');
 const PORT = Number(process.env.PORT || 8787);
-const IS_PROD = process.env.NODE_ENV === 'production';
-const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGIN || '')
+
+/**
+ * CORS allow-list.
+ *
+ * `ALLOWED_ORIGIN` (comma separated) is the source of truth. The production
+ * frontend origin is always included so a missing dashboard variable cannot
+ * silently break every browser request again. Local development origins are
+ * included so a developer can point at the deployed API.
+ */
+const PRODUCTION_ORIGINS = ['https://cholway.vercel.app'];
+const DEV_ORIGINS = [
+  'http://localhost:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:4173'
+];
+const CONFIGURED_ORIGINS = (process.env.ALLOWED_ORIGIN || '')
   .split(',')
   .map((value) => value.trim())
   .filter(Boolean);
+const ORIGIN_ALLOWLIST = new Set([
+  ...PRODUCTION_ORIGINS,
+  // Local development may point at the deployed API. These origins are not
+  // trusted with anything a browser does not already control.
+  ...DEV_ORIGINS,
+  ...CONFIGURED_ORIGINS
+]);
 
 const REPORT_TYPES = new Set([
   'accident',
@@ -97,6 +119,41 @@ function bearer(req) {
   return header.startsWith('Bearer ') ? header.slice(7) : null;
 }
 
+/**
+ * Normalise a Bangladesh mobile number to +8801XXXXXXXXX.
+ * Accepts 01XXXXXXXXX, 8801XXXXXXXXX or +8801XXXXXXXXX. Returns null otherwise.
+ */
+function bdPhone(value) {
+  const raw = String(value || '').trim().replace(/[\s\-().]/g, '');
+  if (!raw) return null;
+  let digits = raw.startsWith('+') ? raw.slice(1) : raw;
+  if (!/^\d+$/.test(digits)) return null;
+  if (digits.startsWith('880')) digits = digits.slice(3);
+  else if (digits.startsWith('0')) digits = digits.slice(1);
+  return /^1[3-9]\d{8}$/.test(digits) ? `+880${digits}` : null;
+}
+
+/**
+ * Contact number for a ride: the number sent with the booking, otherwise the
+ * one saved in the passenger's profile. Never invented.
+ */
+async function rideContactPhone(req) {
+  const direct = bdPhone(req.body?.contactPhone);
+  if (direct) return direct;
+  const rows = await db
+    .select('profiles', `select=phone&id=eq.${req.user.id}&limit=1`, { token: req.token })
+    .catch(() => null);
+  return bdPhone(rows?.[0]?.phone);
+}
+
+/**
+ * Rides are written with the service role when it is configured. Without it,
+ * the passenger's own token is used and RLS still restricts every row to them.
+ */
+function rideAccess(req) {
+  return serviceRoleConfigured() ? { useService: true } : { token: req.token };
+}
+
 async function requireUser(req, _res, next) {
   try {
     if (!supabaseConfigured()) throw new HttpError(503, 'AUTH_NOT_CONFIGURED', 'Supabase is not configured');
@@ -149,13 +206,16 @@ app.use((req, res, next) => {
 app.use(
   cors({
     origin(origin, callback) {
+      // No Origin header: curl, health checks and server-to-server calls.
       if (!origin) return callback(null, true);
-      if (ALLOWED_ORIGINS.length === 0) return callback(null, !IS_PROD);
-      return callback(null, ALLOWED_ORIGINS.includes(origin));
+      return callback(null, ORIGIN_ALLOWLIST.has(origin));
     },
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-    maxAge: 600
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
+    exposedHeaders: ['X-RateLimit-Remaining', 'Retry-After'],
+    maxAge: 600,
+    optionsSuccessStatus: 204,
+    credentials: false
   })
 );
 app.use(express.json({ limit: '128kb' }));
@@ -353,7 +413,10 @@ app.post(
     const { pickup, destination } = ridePoints(req.body);
     if (!pickup || !destination) throw new HttpError(400, 'INVALID_POINTS', 'Pickup and destination are required');
     if (!VEHICLES.has(req.body?.vehicle)) throw new HttpError(400, 'INVALID_VEHICLE', 'Vehicle is not valid');
-    if (!serviceRoleConfigured()) throw new HttpError(503, 'RIDES_NOT_CONFIGURED', 'Ride server is not configured');
+    const contactPhone = await rideContactPhone(req);
+    if (!contactPhone) {
+      throw new HttpError(400, 'PHONE_REQUIRED', 'Add a Bangladesh mobile number before booking a ride');
+    }
     const row = {
       passenger_id: req.user.id,
       vehicle: req.body.vehicle,
@@ -366,12 +429,13 @@ app.post(
       quoted_fare_low: number(req.body.quotedFareLow, { min: 0, max: 100000 }),
       quoted_fare_high: number(req.body.quotedFareHigh, { min: 0, max: 100000 }),
       quote_sample: req.body.quoteSample === true,
+      contact_phone: contactPhone,
       status: 'requested'
     };
-    const inserted = await db.insert('rides', row, { useService: true, prefer: 'return=representation' });
+    const inserted = await db.insert('rides', row, { ...rideAccess(req), prefer: 'return=representation' });
     const ride = inserted?.[0];
     if (!ride) throw new HttpError(502, 'RIDE_CREATE_FAILED', 'Could not create the ride');
-    await db.insert('ride_events', { ride_id: ride.id, actor_id: req.user.id, type: 'requested', payload: { vehicle: row.vehicle } }, { useService: true }).catch(() => {});
+    await db.insert('ride_events', { ride_id: ride.id, actor_id: req.user.id, type: 'requested', payload: { vehicle: row.vehicle } }, rideAccess(req)).catch(() => {});
     res.status(201).json({ ride });
   })
 );
@@ -380,19 +444,18 @@ app.get(
   '/api/v1/rides',
   requireUser,
   asyncRoute(async (req, res) => {
-    if (!serviceRoleConfigured()) throw new HttpError(503, 'RIDES_NOT_CONFIGURED', 'Ride server is not configured');
     const rows = await db.select(
       'rides',
       `select=*&or=(passenger_id.eq.${req.user.id},rider_id.eq.${req.user.id})&order=created_at.desc&limit=30`,
-      { useService: true }
+      rideAccess(req)
     );
     res.json({ rides: rows });
   })
 );
 
-async function findRide(id) {
+async function findRide(id, req) {
   if (!/^[0-9a-f-]{36}$/i.test(String(id))) throw new HttpError(400, 'INVALID_RIDE_ID', 'Ride ID is not valid');
-  const rows = await db.select('rides', `select=*&id=eq.${id}&limit=1`, { useService: true });
+  const rows = await db.select('rides', `select=*&id=eq.${id}&limit=1`, rideAccess(req));
   return rows?.[0] || null;
 }
 
@@ -400,7 +463,7 @@ app.get(
   '/api/v1/rides/:id',
   requireUser,
   asyncRoute(async (req, res) => {
-    const ride = await findRide(req.params.id);
+    const ride = await findRide(req.params.id, req);
     if (!ride) throw new HttpError(404, 'RIDE_NOT_FOUND', 'Ride not found');
     if (ride.passenger_id !== req.user.id && ride.rider_id !== req.user.id) throw new HttpError(403, 'FORBIDDEN', 'You cannot view this ride');
     let driver = null;
@@ -417,16 +480,25 @@ app.post(
   '/api/v1/rides/:id/cancel',
   requireUser,
   asyncRoute(async (req, res) => {
-    const ride = await findRide(req.params.id);
+    const ride = await findRide(req.params.id, req);
     if (!ride) throw new HttpError(404, 'RIDE_NOT_FOUND', 'Ride not found');
     if (ride.passenger_id !== req.user.id) throw new HttpError(403, 'FORBIDDEN', 'Only the passenger can cancel this ride');
     if (['completed', 'cancelled'].includes(ride.status)) throw new HttpError(409, 'RIDE_CLOSED', 'Ride is already closed');
-    await db.update(
-      'rides',
-      `id=eq.${ride.id}&passenger_id=eq.${req.user.id}`,
-      { status: 'cancelled', cancelled_at: new Date().toISOString(), cancel_reason: String(req.body?.reason || 'passenger_cancelled').slice(0, 120) },
-      { useService: true, token: undefined }
-    );
+    const reason = String(req.body?.reason || 'passenger_cancelled').slice(0, 120);
+    if (serviceRoleConfigured()) {
+      await db.update(
+        'rides',
+        `id=eq.${ride.id}&passenger_id=eq.${req.user.id}`,
+        { status: 'cancelled', cancelled_at: new Date().toISOString(), cancel_reason: reason },
+        { useService: true }
+      );
+    } else {
+      // Narrow security-definer function: a passenger can only cancel their own
+      // open ride, never change any other column.
+      await db.rpc('cancel_ride', { p_ride_id: ride.id, p_reason: reason }, { token: req.token }).catch((err) => {
+        throw new HttpError(409, 'RIDE_NOT_CANCELLABLE', err?.message || 'Ride can no longer be cancelled');
+      });
+    }
     res.json({ ok: true });
   })
 );
@@ -475,7 +547,7 @@ app.get(
       { useService: true }
     );
     const completed = (rides || []).filter((r) => r.status === 'completed');
-    const requests = await db.select('rides', `select=id,vehicle,pickup_name,pickup_lat,pickup_lon,destination_name,quoted_fare_low,created_at&status=eq.requested&rider_id=is.null&order=created_at.asc&limit=10`, { useService: true });
+    const requests = await db.select('rides', `select=id,vehicle,pickup_name,pickup_lat,pickup_lon,destination_name,quoted_fare_low,created_at,contact_phone&status=eq.requested&rider_id=is.null&order=created_at.asc&limit=10`, { useService: true });
     res.json({
       available: !!profile?.available,
       vehicle: profile?.vehicle || 'motorcycle',
@@ -489,6 +561,7 @@ app.get(
         pickup: { name: r.pickup_name, lat: r.pickup_lat },
         destination: { name: r.destination_name },
         quotedFareLow: r.quoted_fare_low,
+        contactPhone: r.contact_phone || null,
         createdAt: r.created_at
       }))
     });
@@ -500,7 +573,7 @@ app.post(
   requireUser,
   asyncRoute(async (req, res) => {
     if (!serviceRoleConfigured()) throw new HttpError(503, 'RIDERS_NOT_CONFIGURED', 'Rider service is not configured');
-    const ride = await findRide(req.params.id);
+    const ride = await findRide(req.params.id, req);
     if (!ride) throw new HttpError(404, 'RIDE_NOT_FOUND', 'Request not found');
     if (ride.passenger_id === req.user.id) throw new HttpError(403, 'FORBIDDEN', 'You cannot accept your own ride');
     if (ride.rider_id && ride.rider_id !== req.user.id) throw new HttpError(409, 'ALREADY_ASSIGNED', 'Request already taken');
@@ -520,7 +593,8 @@ app.post(
   '/api/v1/riders/requests/:id/decline',
   requireUser,
   asyncRoute(async (req, res) => {
-    const ride = await findRide(req.params.id);
+    if (!serviceRoleConfigured()) throw new HttpError(503, 'RIDERS_NOT_CONFIGURED', 'Rider service is not configured');
+    const ride = await findRide(req.params.id, req);
     if (!ride) throw new HttpError(404, 'RIDE_NOT_FOUND', 'Request not found');
     await db.insert('ride_events', { ride_id: ride.id, actor_id: req.user.id, type: 'declined', payload: {} }, { useService: true }).catch(() => {});
     res.json({ ok: true });

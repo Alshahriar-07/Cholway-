@@ -2,6 +2,7 @@ import { getState, setState } from '../state.js';
 import { navigate } from '../router.js';
 import { lastPosition, locate } from '../map.js';
 import { savedPhone, savePhone, normalizePhone } from '../auth.js';
+import { promptForPhone } from '../account.js';
 import { VEHICLES, estimateFare, pricingConfigured, tariffNote } from '../pricing.js';
 import { requestRide, rideStatus, cancelRide, rideAvailability, rideStatusLabel, liveTrackingAvailable } from '../ride.js';
 import { apiConfigured } from '../config.js';
@@ -137,19 +138,34 @@ export async function render(view) {
   }
 
   async function book(button) {
-    button.disabled = true;
     const status = view.querySelector('#rideStatus');
+    let phone = normalizePhone(contactPhone);
+    if (!phone) {
+      // Ask once for the number a rider must call. It is stored in the profile
+      // and reused; the ride itself carries it so the rider never has to guess.
+      const saved = await promptForPhone({ force: true }).catch(() => null);
+      phone = normalizePhone(saved || view.querySelector('#contactPhone')?.value || '');
+      if (!phone) {
+        status.innerHTML = notice(esc(t('ride.phoneRequired')), 'warn', 'phone');
+        return;
+      }
+      contactPhone = phone;
+      const input = view.querySelector('#contactPhone');
+      if (input) input.value = phone;
+    }
+
+    button.disabled = true;
     const q = quote();
     status.innerHTML = notice(esc(t('ride.searchingTitle')), 'info', 'clock');
     try {
-      const payload = await requestRide({ pickup, destination, vehicle, quote: q });
+      const payload = await requestRide({ pickup, destination, vehicle, quote: q, contactPhone: phone });
       const ride = payload?.ride || payload;
       const id = ride?.id;
       if (!id) throw new Error(t('error.server'));
       await put('rides', {
         id,
         kind: 'ride',
-        payload: { pickup, destination, vehicle, quote: q },
+        payload: { pickup, destination, vehicle, quote: q, contactPhone: phone },
         status: ride.status || 'requested',
         createdAt: new Date().toISOString()
       });
@@ -212,7 +228,11 @@ export async function render(view) {
           renderActive(ride);
           if (!['completed', 'cancelled', 'expired', 'no_driver'].includes(ride.status)) poll(id);
         }
-      } catch {
+      } catch (err) {
+        if (err?.code === 'AUTH_REQUIRED' || err?.status === 401 || err?.status === 404) {
+          stopPolling();
+          return;
+        }
         poll(id);
       }
     }, 5000);

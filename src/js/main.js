@@ -114,11 +114,15 @@ function resolveAuthLanding() {
     clearAuthParams('#/auth');
     return 'auth';
   }
-  if (failed || (fromLink && !getState().user)) {
+  if (failed && !getState().user) {
     clearAuthParams('#/auth');
     return 'auth';
   }
   if (fromLink) {
+    if (!getState().user) {
+      clearAuthParams('#/auth');
+      return 'auth';
+    }
     clearAuthParams('#/home');
     return 'home';
   }

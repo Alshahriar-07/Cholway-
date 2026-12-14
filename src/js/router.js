@@ -17,6 +17,7 @@ const SCREENS = {
   rider: () => import('./screens/rider.js'),
   offline: () => import('./screens/offline.js'),
   settings: () => import('./screens/settings.js'),
+  diagnostics: () => import('./screens/diagnostics.js'),
   auth: () => import('./screens/auth.js')
 };
 
@@ -33,6 +34,7 @@ const TITLE_KEYS = {
   rider: 'rider.title',
   offline: 'offline.title',
   settings: 'settings.title',
+  diagnostics: 'diag.title',
   auth: 'auth.title'
 };
 

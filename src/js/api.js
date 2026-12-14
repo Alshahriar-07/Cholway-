@@ -39,6 +39,18 @@ function buildUrl(base, path, query) {
 }
 
 /**
+ * The API mounts its dataset routes under /api/v1 but its health probe at the
+ * service root (/health). Derive the origin instead of guessing a second base.
+ */
+function originOf(url) {
+  try {
+    return url ? new URL(url).origin : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
  * One HTTP client for every backend call.
  *
  * - JSON in, JSON out, with a safe parse for empty/non-JSON bodies.
@@ -58,6 +70,9 @@ export async function request(base, path, options = {}) {
   } = options;
 
   if (!base) throw new ApiError(t('error.notConfigured'), 'NOT_CONFIGURED');
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new ApiError(t('error.network'), 'NETWORK');
+  }
 
   const headers = { Accept: 'application/json', ...extraHeaders };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -136,8 +151,8 @@ const liveClient = client(CONFIG.liveBaseUrl);
 export const api = {
   configured: apiConfigured,
   ...apiClient,
-  health: () => request(CONFIG.apiBaseUrl, '/health'),
-  transit: () => request(CONFIG.apiBaseUrl, '/transit'),
+  health: (options = {}) => request(originOf(CONFIG.apiBaseUrl), '/health', options),
+  transit: (options = {}) => request(CONFIG.apiBaseUrl, '/transit', options),
   stops: (query) => request(CONFIG.apiBaseUrl, '/stops', { query: query ? { q: query } : null }),
   search: (query, options = {}) => request(CONFIG.apiBaseUrl, '/search', { query: { q: query }, ...options }),
   plan: (payload, options = {}) => request(CONFIG.apiBaseUrl, '/plan', { method: 'POST', body: payload, ...options }),

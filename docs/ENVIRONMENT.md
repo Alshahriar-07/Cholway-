@@ -9,7 +9,7 @@ Never commit real values. `.env` is ignored by Git. The browser bundle may conta
 | `VITE_SUPABASE_URL` | no | for accounts | Sign-in shows a configuration notice; guest mode works. |
 | `VITE_SUPABASE_ANON_KEY` | no (public key) | for accounts | Same as above. RLS still protects data. |
 | `VITE_API_BASE_URL` | no | for API features | App is local-only: bundled/cached dataset, local report queue, ride booking disabled. |
-| `VITE_LIVE_API_BASE_URL` | no | for live rider data | Rider Mode presence and ride tracking disabled with a reason. |
+| `VITE_LIVE_API_BASE_URL` | no | for live rider data | Live GPS sharing and tracking report "not configured"; Rider Mode requests still work through the API. |
 | `VITE_MAP_STYLE_URL` | no | recommended | Map shows a "map style is not configured" state; the rest of the app still works. |
 | `VITE_MAP_SATELLITE_STYLE_URL` | no | optional | Satellite button reports “provider not configured”. |
 | `VITE_MAP_TERRAIN_URL` | no | optional | 3D mode still tilts the map, without terrain elevation. |
@@ -28,11 +28,11 @@ Geolocation works only on HTTPS, or on `localhost`. Plain HTTP on a LAN address 
 | Variable | Secret | Required | Notes |
 | --- | --- | --- | --- |
 | `PORT` | no | auto | Render sets it. |
-| `NODE_ENV` | no | yes | `production` enables strict CORS. |
-| `ALLOWED_ORIGIN` | no | yes | Comma-separated frontend origins. Empty = allow all only in non-production. |
+| `NODE_ENV` | no | yes | `production` is the deployed setting. |
+| `ALLOWED_ORIGIN` | no | recommended | Comma-separated frontend origins. `https://cholway.vercel.app` is always allowed; localhost dev origins are added; an unknown origin never receives `Access-Control-Allow-Origin`. |
 | `SUPABASE_URL` | no | for auth/community/rides | Project URL. |
 | `SUPABASE_ANON_KEY` | no | for community reads | Public key; used to verify user tokens. |
-| `SUPABASE_SERVICE_ROLE_KEY` | **yes** | for rides, rider mode, private reads | Server only. Never send to a browser. |
+| `SUPABASE_SERVICE_ROLE_KEY` | **yes** | for rider mode and private rider reads | Server only. Passenger ride create/read/cancel also works with the user token under RLS. Never send to a browser. |
 | `TRANSIT_DATA_PATH` | no | no | Defaults to `server/data/transit.json`. |
 | `AI_PROVIDER` | no | no | Defaults to `anthropic`. |
 | `ANTHROPIC_API_KEY` | **yes** | for AI | `/api/v1/ai/explain-route` returns 503 without it. |
@@ -48,7 +48,7 @@ Set secrets with `npx wrangler secret put NAME`.
 | --- | --- | --- | --- |
 | `SUPABASE_URL` | secret | yes | Project URL. |
 | `SUPABASE_SERVICE_ROLE_KEY` | secret | yes | Worker writes presence and ride room data. |
-| `ALLOWED_ORIGIN` | var | yes | Comma-separated allowed origins. Recompose with `wrangler deploy` after change. |
+| `ALLOWED_ORIGIN` | var | recommended | Comma-separated allowed origins. Defaults to the production site plus localhost, never a wildcard. Redeploy after changing. |
 
 ## Local files
 

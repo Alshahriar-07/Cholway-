@@ -20,8 +20,8 @@ It is a working web product (PWA) with a deterministic routing engine, offline s
 | Offline shell, cached data, saved places, report queue | Works. |
 | Community feed, reports, votes | Works online with Supabase or the API; otherwise queues locally with a clear notice. |
 | Photo on a report | Uploads to Supabase Storage when configured; stays on the device otherwise. |
-| Ride booking, driver matching, live tracking | **Needs Render + Supabase + Worker + real drivers.** Booking stays disabled with a reason when unconfigured. No fake drivers. |
-| Rider Mode presence, requests, earnings | Needs the Render API and Cloudflare Worker. Real GPS only. |
+| Ride booking, driver matching, live tracking | **Needs Render + Supabase (schema applied) + a signed-in account with a phone number.** Live tracking additionally needs the Worker. Booking reports the real blocking reason; no fake drivers. |
+| Rider Mode presence, requests, earnings | Needs the Render API with its service-role key. Live GPS streaming additionally needs the Worker. Real GPS only. |
 | Claude route explanation | Needs `ANTHROPIC_API_KEY` on the API. Explains engine output only. |
 | Production deployment config | Present for Vercel, Render, Supabase and Cloudflare. |
 
@@ -127,7 +127,7 @@ The original design references stay untouched in `Design UI-UX/` and `assets/`.
 4. Vehicle positions come from real device GPS only. There is no simulated driver.
 5. Four bottom tabs only: Home, Navigation, Ride, Profile.
 6. English is the default interface language; Bangla is available in Settings. Locally bundled fonts, 44 px touch targets, reduced-motion support.
-7. All service endpoints come from environment configuration. No service URL is hardcoded in frontend source.
+7. Every service URL comes from the central config. Documented public production fallbacks exist so a missing dashboard variable cannot disable the app; no private endpoint or key is hardcoded.
 
 ---
 
@@ -136,7 +136,7 @@ The original design references stay untouched in `Design UI-UX/` and `assets/`.
 - No verified Bangladesh transport dataset is included.
 - Map tiles need a licensed provider and a network connection. Offline packages in the app store **transit data**, not map tiles — bulk-downloading public tile servers is not permitted.
 - Satellite and 3D imagery stay disabled until a licensed style URL is configured.
-- Ride matching is implemented server-side, but booking stays unavailable without the API and real drivers.
+- Ride matching is implemented server-side. Booking needs the deployed API, the Supabase schema, and a signed-in account with a Bangladesh phone number. Without the server service-role key, passengers can still book and cancel; rider accept/decline stays unavailable with an explicit reason.
 - Rider operations need legal and BRTA review before a real launch.
 - There is no payment integration.
 

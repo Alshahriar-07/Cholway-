@@ -87,6 +87,7 @@ async function storeLocalFeed(rows) {
 
 /** Nearby community reports, cached for offline reading. */
 export async function fetchReports({ lat, lon, limit = 30 } = {}) {
+  let lastError = null;
   if (supabaseConfigured && getState().online) {
     const sb = getSupabase();
     const { data, error } = await sb
@@ -99,6 +100,7 @@ export async function fetchReports({ lat, lon, limit = 30 } = {}) {
       await storeLocalFeed(rows);
       return { rows, source: 'supabase' };
     }
+    if (error) lastError = error.message;
   }
   if (api.configured && getState().online) {
     try {
@@ -113,6 +115,7 @@ export async function fetchReports({ lat, lon, limit = 30 } = {}) {
         return { rows, source: 'api' };
       }
     } catch (err) {
+      lastError = err?.message || lastError;
       if (!(err instanceof ApiError)) throw err;
     }
   }
@@ -132,18 +135,24 @@ export async function fetchReports({ lat, lon, limit = 30 } = {}) {
       })
     );
   const rows = [...pendingRows, ...local].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-  return { rows, source: rows.length ? 'local' : 'empty' };
+  // An empty feed is only "empty" when the backend actually answered. If every
+  // source failed, say so instead of implying the area has no reports.
+  const source = rows.length ? 'local' : lastError ? 'unavailable' : 'empty';
+  return { rows, source, error: lastError };
 }
 
 /** Create a report; offline reports are queued locally. */
-export async function createReport({ type, description, lat, lon, photo = null }) {
+export async function createReport({ type, description, lat, lon, photo = null, createdAt = null }) {
+  // A queued report keeps its original timestamp so the server-side duplicate
+  // key (user + client_id) still matches after a retry.
+  const at = createdAt && !Number.isNaN(Date.parse(createdAt)) ? createdAt : new Date().toISOString();
   const payload = {
     type,
     report_type: type,
     description: String(description || '').trim(),
     lat: Number.isFinite(lat) ? lat : null,
     lon: Number.isFinite(lon) ? lon : null,
-    createdAt: new Date().toISOString(),
+    createdAt: at,
     photo: photo || null
   };
 

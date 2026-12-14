@@ -7,7 +7,7 @@ Errors use `{ "error": "CODE", "message": "English message" }`. 5xx messages are
 ## Public
 
 ### `GET /health`
-Service and dataset state. Never includes secrets.
+At the service root (`https://cholway.onrender.com/health`), not under `/api/v1`. Service and dataset state. Never includes secrets.
 
 ### `GET /transit`
 Full transport dataset: `version`, `stops`, `places`, `routes`, `serviceAlerts`.
@@ -63,10 +63,11 @@ The caller's own reports.
   "vehicle": "motorcycle",
   "quotedFareLow": 180,
   "quotedFareHigh": 220,
-  "quoteSample": false
+  "quoteSample": false,
+  "contactPhone": "01712345678"
 }
 ```
-Creates a ride with status `requested`. Requires `SUPABASE_SERVICE_ROLE_KEY`.
+Creates a ride with status `requested`. `contactPhone` is normalised to `+8801XXXXXXXXX`; when omitted the profile number is used, and a missing number returns `400 PHONE_REQUIRED`. Uses the service role when configured, otherwise the passenger's token under RLS.
 Rate limit: 10/minute.
 
 ### `GET /rides` (auth)
@@ -76,7 +77,7 @@ The caller's 30 latest rides as passenger or rider.
 Owner or assigned rider only. Adds `driver` details when a rider is assigned.
 
 ### `POST /rides/:id/cancel` (auth)
-Passenger only. Closed rides return `409 RIDE_CLOSED`.
+Passenger only. Closed rides return `409 RIDE_CLOSED`. With the service role it is a normal update; without it the API calls the restricted `cancel_ride` database function.
 
 ## Rider mode
 

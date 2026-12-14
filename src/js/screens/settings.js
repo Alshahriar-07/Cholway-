@@ -37,6 +37,7 @@ export async function render(view) {
       ${statusRow('settings.api', apiConfigured)}
       ${statusRow('settings.live', liveConfigured)}
       ${statusRow('settings.auth', supabaseConfigured)}
+      ${import.meta.env.DEV ? `<button type="button" class="list-row" id="diagnostics">${icon('shield')}<span class="grow">${esc(t('settings.diagnostics'))}<span class="sub">${esc(t('settings.diagnosticsHint'))}</span></span>${icon('chevron')}</button>` : ''}
     </div>
 
     <div class="section-title"><span>${esc(t('settings.data'))}</span></div>
@@ -87,6 +88,7 @@ export async function render(view) {
   });
 
   view.querySelector('#account').addEventListener('click', () => navigate('auth'));
+  view.querySelector('#diagnostics')?.addEventListener('click', () => navigate('diagnostics'));
   view.querySelector('#privacy').addEventListener('click', () => {
     modal({
       title: t('settings.privacyTitle'),

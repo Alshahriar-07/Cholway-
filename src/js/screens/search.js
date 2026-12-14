@@ -5,7 +5,7 @@ import { navigate, goBack } from '../router.js';
 import { setState } from '../state.js';
 import { lastPosition } from '../map.js';
 import { nearbyPublicStops, searchPublicPlaces, OSM_ATTRIBUTION } from '../publicdata.js';
-import { t } from '../i18n.js';
+import { t, getLocale } from '../i18n.js';
 
 const FILTERS = [
   { id: 'all', labelKey: 'search.all', types: null },
@@ -17,12 +17,33 @@ function suggestions() {
   return [t('search.suggestion1'), t('search.suggestion2'), t('search.suggestion3')];
 }
 
+function normaliseName(value) {
+  return String(value || '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/** Remove duplicates by id, then by name + near-identical coordinates. */
+function dedupe(rows) {
+  const ids = new Set();
+  const keys = new Set();
+  return rows.filter((row) => {
+    if (!row || row.id == null) return false;
+    if (ids.has(row.id)) return false;
+    const key = `${normaliseName(row.name)}:${Number(row.lat).toFixed(3)}:${Number(row.lon).toFixed(3)}`;
+    if (keys.has(key)) return false;
+    ids.add(row.id);
+    keys.add(key);
+    return true;
+  });
+}
+
 export async function render(view, params = {}) {
   const target = params.target || 'to';
   const saveLabel = params.label || null;
   let filter = params.types?.includes('stop') ? 'stop' : 'all';
   let filterTypes = params.types || null;
   let timer = null;
+  let runId = 0;
+  let osmController = null;
 
   view.innerHTML = `<section class="page" aria-label="${esc(t('search.title'))}">
     <div class="page-head">
@@ -36,13 +57,23 @@ export async function render(view, params = {}) {
     <div class="filters" role="group" aria-label="Filter results">
       ${FILTERS.map((f) => `<button type="button" class="chip plain" data-filter="${f.id}" aria-pressed="${f.id === filter}">${esc(t(f.labelKey))}</button>`).join('')}
     </div>
-    <div id="searchResults" class="mt-sm"></div>
+    <div id="searchResults" class="mt-sm" aria-live="polite"></div>
   </section>`;
 
   const input = view.querySelector('#searchInput');
   const results = view.querySelector('#searchResults');
 
-  view.querySelector('#backBtn').addEventListener('click', () => goBack('home'));
+  function cancelOsm() {
+    if (osmController) {
+      osmController.abort();
+      osmController = null;
+    }
+  }
+
+  view.querySelector('#backBtn').addEventListener('click', () => {
+    cancelOsm();
+    goBack('home');
+  });
 
   view.querySelectorAll('[data-filter]').forEach((button) => {
     button.addEventListener('click', () => {
@@ -96,13 +127,22 @@ export async function render(view, params = {}) {
     navigate('navigation', { autoplan: true }, { replace: true });
   }
 
-  async function run(query) {
+  function currentTypes() {
     const selected = FILTERS.find((f) => f.id === filter);
-    const types = filterTypes || selected?.types || null;
-    if (!query.trim()) {
+    return filterTypes || selected?.types || null;
+  }
+
+  async function run(query, { explicit = false } = {}) {
+    const id = ++runId;
+    const value = String(query || '').trim();
+    const types = currentTypes();
+    cancelOsm();
+
+    if (!value) {
       if (filterTypes) {
         results.innerHTML = skeletonRows(4);
         const rows = await browsePlaces({ types: filterTypes, limit: 24 });
+        if (id !== runId) return;
         if (!rows.length) {
           results.innerHTML = emptyState(t('search.emptyTitle'), t('search.noData'), 'search');
           return;
@@ -111,46 +151,98 @@ export async function render(view, params = {}) {
         bind(rows);
         return;
       }
-      renderIdle();
+      await renderIdle(id);
       return;
     }
+
     results.innerHTML = skeletonRows(3);
     try {
       await loadDataset();
-      const rows = await searchPlaces(query, { types, limit: 16 });
-      if (!rows.length) {
-        await loadPublicResults(query);
+      const rows = dedupe(await searchPlaces(value, { types, limit: 16 }));
+      if (id !== runId) return;
+      if (rows.length) {
+        results.innerHTML = `<div class="list">${rows.map(rowHtml).join('')}</div>
+          <button type="button" class="text-btn tiny" id="osmMore">${esc(t('search.osmMore'))}</button>`;
+        bind(rows);
+        results.querySelector('#osmMore')?.addEventListener('click', () => loadPublicResults(value, id));
         return;
       }
-      results.innerHTML = `<div class="list">${rows.map(rowHtml).join('')}</div>
-        <button type="button" class="text-btn tiny" id="osmMore">${esc(t('search.osmMore'))}</button>`;
-      bind(rows);
-      results.querySelector('#osmMore')?.addEventListener('click', () => loadPublicResults(query));
-    } catch {
-      results.innerHTML = notice(esc(t('search.errorTitle')), 'error');
+      // OpenStreetMap's usage policy disables search-as-you-type. A public
+      // request is made only for an explicit search (Enter or the button).
+      if (explicit) {
+        if (value.length < 3) {
+          results.innerHTML = notice(esc(t('search.tooShort')), '', 'search');
+          return;
+        }
+        await loadPublicResults(value, id);
+        return;
+      }
+      results.innerHTML = `${notice(esc(t('search.osmHint')), '', 'search')}
+        <button type="button" class="btn btn-secondary btn-block mt-sm" id="osmSearch">${icon('search')} ${esc(t('search.osmButton'))}</button>`;
+      results.querySelector('#osmSearch')?.addEventListener('click', () => loadPublicResults(value, id, { explicit: true }));
+    } catch (err) {
+      if (id !== runId) return;
+      results.innerHTML = `${notice(esc(err?.message || t('search.errorTitle')), 'error')}
+        <button type="button" class="btn btn-secondary btn-block mt-sm" id="retrySearch">${esc(t('search.retry'))}</button>`;
+      results.querySelector('#retrySearch')?.addEventListener('click', () => run(input.value, { explicit }));
     }
   }
 
   /** Places from OpenStreetMap when the local dataset has no match. */
-  async function loadPublicResults(query) {
+  async function loadPublicResults(query, id, { explicit = false } = {}) {
+    if (id !== runId) return;
+    cancelOsm();
+    osmController = new AbortController();
+    const controller = osmController;
     results.innerHTML = skeletonRows(2);
-    const result = await searchPublicPlaces(query, { limit: 8, near: lastPosition() });
-    if (!results.isConnected || input.value.trim() !== query) return;
-    if (!result.rows.length) {
-      results.innerHTML = emptyState(t('search.emptyTitle'), t('search.emptyHint'), 'search');
+
+    let result;
+    try {
+      result = await searchPublicPlaces(query, {
+        limit: 8,
+        near: lastPosition(),
+        signal: controller.signal,
+        language: getLocale()
+      });
+    } catch (err) {
+      if (controller.signal.aborted || id !== runId || input.value.trim() !== query) return;
+      results.innerHTML = `${notice(esc(err?.message || t('search.errorTitle')), 'error')}
+        <button type="button" class="btn btn-secondary btn-block mt-sm" id="osmRetry">${esc(t('search.osmButton'))}</button>`;
+      results.querySelector('#osmRetry')?.addEventListener('click', () => loadPublicResults(query, id, { explicit: true }));
+      return;
+    } finally {
+      if (osmController === controller) osmController = null;
+    }
+
+    if (controller.signal.aborted || id !== runId || !results.isConnected || input.value.trim() !== query) return;
+    const rows = dedupe(result.rows || []);
+    if (!rows.length) {
+      results.innerHTML = emptyState(
+        t('search.emptyTitle'),
+        result.source === 'none' ? t('search.osmUnavailable') : t('search.emptyHint'),
+        'search'
+      );
+      if (explicit) {
+        results.insertAdjacentHTML(
+          'beforeend',
+          `<button type="button" class="btn btn-secondary btn-block mt-sm" id="osmRetry">${esc(t('search.osmButton'))}</button>`
+        );
+        results.querySelector('#osmRetry')?.addEventListener('click', () => loadPublicResults(query, id, { explicit: true }));
+      }
       return;
     }
     results.innerHTML = `<div class="section-title"><span>${esc(t('search.osmTitle'))}</span></div>
-      <div class="list">${result.rows.map(rowHtml).join('')}</div>
+      <div class="list">${rows.map(rowHtml).join('')}</div>
       <p class="hint-line">${esc(t('search.osmNote'))}</p>
       <p class="hint-line">${esc(OSM_ATTRIBUTION)}${result.updatedAt ? ` · ${esc(t('data.lastUpdated', { time: relativeTime(result.updatedAt) }))}` : ''}</p>`;
-    results.querySelectorAll('[data-id]').forEach((button) => {
-      button.addEventListener('click', () => select(result.rows.find((row) => row.id === button.dataset.id)));
-    });
+    bind(rows);
   }
 
-  async function renderIdle() {
+  async function renderIdle(id) {
+    await loadDataset();
+    if (id !== runId) return;
     const [recent, info] = await Promise.all([recents(), Promise.resolve(datasetInfo())]);
+    if (id !== runId) return;
     const position = lastPosition();
     results.innerHTML = `
       ${recent.length
@@ -173,7 +265,7 @@ export async function render(view, params = {}) {
     results.querySelectorAll('[data-query]').forEach((button) => {
       button.addEventListener('click', () => {
         input.value = button.dataset.query;
-        run(input.value);
+        run(input.value, { explicit: true });
       });
     });
     if (position) loadPublicStops(position);
@@ -200,14 +292,23 @@ export async function render(view, params = {}) {
 
   input.addEventListener('input', () => {
     clearTimeout(timer);
-    timer = setTimeout(() => run(input.value), 200);
+    timer = setTimeout(() => run(input.value), 250);
   });
   input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') run(input.value);
+    if (event.key === 'Enter') {
+      clearTimeout(timer);
+      run(input.value, { explicit: true });
+    }
   });
 
   const initial = params.query || '';
   if (initial) input.value = initial;
   input.focus({ preventScroll: true });
   run(initial);
+
+  return () => {
+    clearTimeout(timer);
+    cancelOsm();
+    runId += 1;
+  };
 }
