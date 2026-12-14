@@ -94,6 +94,23 @@ export function loadingLine(label) {
   return `<div class="loading-line"><span class="spinner" aria-hidden="true"></span><span>${esc(label)}</span></div>`;
 }
 
+/** Read named inputs from a dialog, including radio groups and checkboxes. */
+function dialogValues(root) {
+  const values = {};
+  root.querySelectorAll('input[name], select[name], textarea[name]').forEach((field) => {
+    if (field.type === 'radio') {
+      if (field.checked) values[field.name] = field.value;
+      return;
+    }
+    if (field.type === 'checkbox') {
+      values[field.name] = field.checked;
+      return;
+    }
+    values[field.name] = field.value;
+  });
+  return values;
+}
+
 /** Modal dialog. Resolves with form values when a [data-modal-form] exists. */
 export function modal({ title, body = '', confirmText = t('app.done'), cancelText = t('app.cancel'), danger = false }) {
   return new Promise((resolve) => {
@@ -140,7 +157,9 @@ export function modal({ title, body = '', confirmText = t('app.done'), cancelTex
       if (!button) return;
       if (button.dataset.act === 'cancel') return close(null);
       const form = scrim.querySelector('[data-modal-form]');
-      close(form ? Object.fromEntries(new FormData(form)) : true);
+      if (form) return close(Object.fromEntries(new FormData(form)));
+      const values = dialogValues(scrim);
+      close(Object.keys(values).length ? values : true);
     });
     setTimeout(() => scrim.querySelector('[data-act="ok"]')?.focus(), 30);
   });

@@ -7,6 +7,25 @@ import { t } from './i18n.js';
 const CACHE_ID = 'transit';
 let memory = null;
 let currentSource = 'bundled';
+let currentUpdatedAt = null;
+let refreshing = null;
+const listeners = new Set();
+
+/** Called after a background refresh replaces the dataset. */
+export function onDatasetChange(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+function notify() {
+  listeners.forEach((fn) => {
+    try {
+      fn(datasetInfo());
+    } catch {
+      /* a listener must never break data loading */
+    }
+  });
+}
 
 const TYPE_KEYS = {
   stop: 'type.stop',
@@ -59,27 +78,59 @@ function prepare(data) {
 
 const EMPTY = prepare({});
 
-export async function loadDataset({ force = false } = {}) {
-  if (memory && !force) return { data: memory, source: currentSource };
+function adopt(dataset, source) {
+  memory = prepare(dataset);
+  currentSource = source;
+  currentUpdatedAt = new Date().toISOString();
+  return memory;
+}
 
-  if (api.configured && getState().online) {
-    try {
-      const remote = await api.transit();
-      if (remote && Array.isArray(remote.stops)) {
-        memory = prepare(remote);
-        currentSource = 'api';
-        await cacheSet(CACHE_ID, remote, { version: remote.version || null });
-        return { data: memory, source: currentSource };
-      }
-    } catch {
-      /* use cache */
-    }
+async function fetchRemote() {
+  if (!api.configured || !getState().online) return null;
+  const remote = await api.transit();
+  if (!remote || !Array.isArray(remote.stops)) return null;
+  await cacheSet(CACHE_ID, remote, { version: remote.version || null }).catch(() => {});
+  return remote;
+}
+
+/** Fetch fresh records once, in the background, without blocking the screen. */
+function refreshInBackground() {
+  if (refreshing) return refreshing;
+  if (!api.configured || !getState().online) return null;
+  refreshing = fetchRemote()
+    .then((remote) => {
+      if (!remote) return;
+      adopt(remote, 'api');
+      notify();
+    })
+    .catch(() => {
+      /* keep the cached dataset; the caller shows the last sync time */
+    })
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
+}
+
+/**
+ * Data lifecycle: cached records first, then a fresh fetch when online.
+ * Cached content shows immediately and is never replaced by invented data.
+ */
+export async function loadDataset({ force = false } = {}) {
+  if (memory && !force) {
+    refreshInBackground();
+    return { data: memory, source: currentSource };
+  }
+
+  if (force) {
+    const remote = await fetchRemote().catch(() => null);
+    if (remote) return { data: adopt(remote, 'api'), source: currentSource };
   }
 
   const cached = await cacheGet(CACHE_ID);
   if (cached && Array.isArray(cached.stops)) {
-    memory = prepare(cached);
-    currentSource = 'cache';
+    adopt(cached, 'cache');
+    refreshInBackground();
     return { data: memory, source: currentSource };
   }
 
@@ -87,13 +138,14 @@ export async function loadDataset({ force = false } = {}) {
     const res = await fetch('/data/transit.json', { cache: 'no-cache' });
     if (!res.ok) throw new Error('dataset unavailable');
     const bundled = await res.json();
-    memory = prepare(bundled);
-    currentSource = 'bundled';
-    await cacheSet(CACHE_ID, bundled, { version: bundled.version || null });
+    adopt(bundled, 'bundled');
+    await cacheSet(CACHE_ID, bundled, { version: bundled.version || null }).catch(() => {});
+    refreshInBackground();
     return { data: memory, source: currentSource };
   } catch {
     memory = EMPTY;
     currentSource = 'none';
+    currentUpdatedAt = null;
     return { data: memory, source: currentSource };
   }
 }
@@ -112,6 +164,7 @@ export function datasetInfo() {
     count: routes.length,
     version: memory?.version || null,
     updatedAt: memory?.updatedAt || null,
+    syncedAt: currentUpdatedAt,
     area: memory?.area || null,
     source: currentSource,
     hasData: routes.length > 0,

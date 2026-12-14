@@ -1,6 +1,6 @@
 import { getState, setState } from '../state.js';
 import { navigate } from '../router.js';
-import { loadProfile, signOut } from '../auth.js';
+import { loadProfile, signOut, savedPhone, savePhone } from '../auth.js';
 import { getSettings, saveSettings, savedPlaces, all } from '../storage.js';
 import { icon, esc, toast, modal, emptyState, relativeTime } from '../ui.js';
 import { t, setLocale, getLocale } from '../i18n.js';
@@ -13,7 +13,7 @@ export async function render(view) {
   } catch {
     profile = null;
   }
-  const [settings, places, rides] = await Promise.all([getSettings(), savedPlaces(), all('rides')]);
+  const [settings, places, rides, phone] = await Promise.all([getSettings(), savedPlaces(), all('rides'), savedPhone()]);
   const name = profile?.display_name || state.user?.email?.split('@')[0] || t('profile.guest');
   const initial = String(name).trim().charAt(0).toUpperCase() || 'C';
 
@@ -57,6 +57,9 @@ export async function render(view) {
       <button type="button" class="list-row" data-goto="offline">${icon('download')}<span>${esc(t('profile.downloads'))}</span>${icon('chevron')}</button>
       <button type="button" class="list-row" data-goto="rider">${icon('route')}<span>${esc(t('profile.riderDashboard'))}</span>${icon('chevron')}</button>
       <button type="button" class="list-row" id="emergency">${icon('emergency')}<span>${esc(settings.emergencyContact || t('profile.emergency'))}</span>${icon('chevron')}</button>
+      ${state.user
+        ? `<button type="button" class="list-row" id="phoneRow">${icon('phone')}<span>${esc(t('profile.phone'))}</span><span class="val">${esc(phone || t('profile.addPhone'))}</span>${icon('chevron')}</button>`
+        : ''}
       <button type="button" class="list-row" id="language">${icon('languages')}<span>${esc(t('profile.language'))}</span><span class="val">${esc(getLocale() === 'bn' ? 'বাংলা' : 'English')}</span>${icon('chevron')}</button>
       <button type="button" class="list-row" data-goto="settings">${icon('settings')}<span>${esc(t('settings.privacy'))}</span>${icon('chevron')}</button>
     </div>
@@ -88,6 +91,27 @@ export async function render(view) {
       setState({ to: place });
       navigate('navigation');
     });
+  });
+
+  view.querySelector('#phoneRow')?.addEventListener('click', async () => {
+    const result = await modal({
+      title: t('profile.phoneTitle'),
+      body: `<div class="stack-sm">
+        <label class="field"><span>${esc(t('profile.phone'))}</span>
+          <input class="input" name="phone" type="tel" inputmode="tel" autocomplete="tel" value="${esc(phone || '')}">
+        </label>
+        <p class="hint-line">${esc(t('profile.phoneNote'))}</p>
+      </div>`,
+      confirmText: t('app.save')
+    });
+    if (!result) return;
+    try {
+      await savePhone(result.phone);
+      toast(t('profile.phoneSaved'), 'good');
+      navigate('profile', {}, { replace: true });
+    } catch (err) {
+      toast(err.message || t('phone.invalid'), 'bad');
+    }
   });
 
   view.querySelector('#language').addEventListener('click', async () => {

@@ -22,6 +22,8 @@
 - Missing fares/times stay `null` and render "Information unavailable" or "Fare on request".
 - Routes come only from `shared/routing-engine.js`; AI explains its JSON.
 - No simulated drivers or positions. Live states require real backend records and device GPS.
+- OpenStreetMap results are always marked "Not verified" and carry the ODbL attribution. They are cached and never edited to look verified.
+- The signed-in user's phone number is stored in `profiles.phone` (one number, RLS-protected). It prefills ride booking, can be updated from Profile, and is removed from local storage on sign-out. OTP codes and passwords are never stored.
 
 ## Operating limits
 
@@ -54,6 +56,8 @@
 - Ride matching is a request/accept flow; there is no automatic nearest-driver dispatch.
 - Offline map **tiles** are not downloadable. Offline packages contain transit data only.
 - 3D navigation shows step guidance without road geometry, because the dataset has none.
+- Public Overpass instances can refuse a network or return an error. The app then shows cached stops or an honest empty state; it does not retry in a loop.
+- Phone-number persistence needs the Supabase schema applied and a signed-in session. It has not been tested against a live Supabase project.
 
 ## Backup and recovery
 

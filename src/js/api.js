@@ -8,10 +8,11 @@ export class ApiError extends Error {
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
+    this.retryable = status === 0 || status === 408 || status === 429 || status >= 500;
   }
 }
 
-const MESSAGES = {
+const CODE_MESSAGES = {
   NOT_CONFIGURED: 'error.notConfigured',
   NETWORK: 'error.network',
   TIMEOUT: 'error.timeout',
@@ -21,80 +22,166 @@ const MESSAGES = {
   AI_NOT_CONFIGURED: 'error.aiNotConfigured'
 };
 
-async function request(base, path, { method = 'GET', body, auth = false } = {}) {
+const DEFAULT_TIMEOUT_MS = 15000;
+
+function buildUrl(base, path, query) {
+  let url = `${base}${path}`;
+  if (query && typeof query === 'object') {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value === undefined || value === null || value === '') continue;
+      params.set(key, String(value));
+    }
+    const text = params.toString();
+    if (text) url += `${url.includes('?') ? '&' : '?'}${text}`;
+  }
+  return url;
+}
+
+/**
+ * One HTTP client for every backend call.
+ *
+ * - JSON in, JSON out, with a safe parse for empty/non-JSON bodies.
+ * - Bearer token for authenticated routes.
+ * - A real timeout (never a hanging request) and caller cancellation.
+ * - Honest errors: a failed request never looks like a success.
+ */
+export async function request(base, path, options = {}) {
+  const {
+    method = 'GET',
+    body,
+    query = null,
+    auth = false,
+    signal = null,
+    timeout = DEFAULT_TIMEOUT_MS,
+    headers: extraHeaders = {}
+  } = options;
+
   if (!base) throw new ApiError(t('error.notConfigured'), 'NOT_CONFIGURED');
-  const headers = { Accept: 'application/json' };
+
+  const headers = { Accept: 'application/json', ...extraHeaders };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (auth) {
     const token = await accessToken();
     if (!token) throw new ApiError(t('error.authRequired'), 'AUTH_REQUIRED', 401);
     headers.Authorization = `Bearer ${token}`;
   }
+
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeout);
+  const forwardAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', forwardAbort, { once: true });
+  }
+
   try {
-    const res = await fetch(`${base}${path}`, {
+    const res = await fetch(buildUrl(base, path, query), {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
-      credentials: 'omit'
+      credentials: 'omit',
+      cache: 'no-store'
     });
+
     const text = await res.text();
     let payload = null;
-    try {
-      payload = text ? JSON.parse(text) : null;
-    } catch {
-      payload = null;
-    }
-    if (!res.ok) {
-      const code = payload?.error || `HTTP_${res.status}`;
-      if (payload?.code && MESSAGES[payload.code]) {
-        throw new ApiError(t(MESSAGES[payload.code]), payload.code, res.status);
+    if (text) {
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        payload = null;
       }
-      throw new ApiError(payload?.message || t('error.server'), code, res.status);
+    }
+
+    if (!res.ok) {
+      const code = String(payload?.error || payload?.code || `HTTP_${res.status}`);
+      const translated = CODE_MESSAGES[code];
+      const message = translated ? t(translated) : payload?.message || payload?.error_description || t('error.server');
+      throw new ApiError(message, code, res.status);
     }
     return payload;
   } catch (err) {
     if (err instanceof ApiError) throw err;
-    if (err.name === 'AbortError') throw new ApiError(t('error.timeout'), 'TIMEOUT');
+    if (err?.name === 'AbortError') {
+      if (timedOut) throw new ApiError(t('error.timeout'), 'TIMEOUT', 408);
+      throw new ApiError(t('error.cancelled'), 'CANCELLED');
+    }
     throw new ApiError(t('error.network'), 'NETWORK');
   } finally {
     clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', forwardAbort);
   }
 }
 
+function client(base) {
+  return {
+    request: (path, options) => request(base, path, options),
+    get: (path, options = {}) => request(base, path, { ...options, method: 'GET' }),
+    post: (path, body, options = {}) => request(base, path, { ...options, method: 'POST', body }),
+    put: (path, body, options = {}) => request(base, path, { ...options, method: 'PUT', body }),
+    patch: (path, body, options = {}) => request(base, path, { ...options, method: 'PATCH', body }),
+    delete: (path, options = {}) => request(base, path, { ...options, method: 'DELETE' })
+  };
+}
+
+const apiClient = client(CONFIG.apiBaseUrl);
+const liveClient = client(CONFIG.liveBaseUrl);
+
 export const api = {
   configured: apiConfigured,
+  ...apiClient,
   health: () => request(CONFIG.apiBaseUrl, '/health'),
   transit: () => request(CONFIG.apiBaseUrl, '/transit'),
-  stops: (query) => request(CONFIG.apiBaseUrl, `/stops${query ? `?q=${encodeURIComponent(query)}` : ''}`),
-  search: (query) => request(CONFIG.apiBaseUrl, `/search?q=${encodeURIComponent(query)}`),
-  plan: (payload) => request(CONFIG.apiBaseUrl, '/plan', { method: 'POST', body: payload }),
-  explain: (payload) => request(CONFIG.apiBaseUrl, '/ai/explain-route', { method: 'POST', body: payload, auth: true }),
-  community: (params = '') => request(CONFIG.apiBaseUrl, `/community${params}`),
-  createReport: (report) => request(CONFIG.apiBaseUrl, '/community', { method: 'POST', body: report, auth: true }),
-  vote: (id, vote) => request(CONFIG.apiBaseUrl, `/community/${encodeURIComponent(id)}/votes`, { method: 'POST', body: { vote }, auth: true }),
-  createRide: (payload) => request(CONFIG.apiBaseUrl, '/rides', { method: 'POST', body: payload, auth: true }),
-  myRides: () => request(CONFIG.apiBaseUrl, '/rides', { auth: true }),
-  rideStatus: (id) => request(CONFIG.apiBaseUrl, `/rides/${encodeURIComponent(id)}`, { auth: true }),
-  cancelRide: (id, reason) => request(CONFIG.apiBaseUrl, `/rides/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: { reason }, auth: true }),
-  riderDashboard: () => request(CONFIG.apiBaseUrl, '/riders/me', { auth: true }),
-  riderAvailability: (payload) => request(CONFIG.apiBaseUrl, '/riders/availability', { method: 'POST', body: payload, auth: true }),
-  riderRespond: (id, action) =>
+  stops: (query) => request(CONFIG.apiBaseUrl, '/stops', { query: query ? { q: query } : null }),
+  search: (query, options = {}) => request(CONFIG.apiBaseUrl, '/search', { query: { q: query }, ...options }),
+  plan: (payload, options = {}) => request(CONFIG.apiBaseUrl, '/plan', { method: 'POST', body: payload, ...options }),
+  explain: (payload, options = {}) =>
+    request(CONFIG.apiBaseUrl, '/ai/explain-route', { method: 'POST', body: payload, auth: true, ...options }),
+  community: (params = '', options = {}) => request(CONFIG.apiBaseUrl, `/community${params}`, options),
+  createReport: (report, options = {}) =>
+    request(CONFIG.apiBaseUrl, '/community', { method: 'POST', body: report, auth: true, ...options }),
+  vote: (id, vote, options = {}) =>
+    request(CONFIG.apiBaseUrl, `/community/${encodeURIComponent(id)}/votes`, { method: 'POST', body: { vote }, auth: true, ...options }),
+  createRide: (payload, options = {}) =>
+    request(CONFIG.apiBaseUrl, '/rides', { method: 'POST', body: payload, auth: true, ...options }),
+  myRides: (options = {}) => request(CONFIG.apiBaseUrl, '/rides', { auth: true, ...options }),
+  rideStatus: (id, options = {}) => request(CONFIG.apiBaseUrl, `/rides/${encodeURIComponent(id)}`, { auth: true, ...options }),
+  cancelRide: (id, reason, options = {}) =>
+    request(CONFIG.apiBaseUrl, `/rides/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: { reason }, auth: true, ...options }),
+  riderDashboard: (options = {}) => request(CONFIG.apiBaseUrl, '/riders/me', { auth: true, ...options }),
+  riderAvailability: (payload, options = {}) =>
+    request(CONFIG.apiBaseUrl, '/riders/availability', { method: 'POST', body: payload, auth: true, ...options }),
+  riderRespond: (id, action, options = {}) =>
     request(CONFIG.apiBaseUrl, `/riders/requests/${encodeURIComponent(id)}/${action === 'accept' ? 'accept' : 'decline'}`, {
       method: 'POST',
       body: {},
-      auth: true
+      auth: true,
+      ...options
     })
 };
 
 export const live = {
   configured: liveConfigured,
-  health: () => request(CONFIG.liveBaseUrl, '/health'),
-  presence: (payload) => request(CONFIG.liveBaseUrl, '/api/live/presence', { method: 'POST', body: payload, auth: true }),
-  location: (payload) => request(CONFIG.liveBaseUrl, '/api/live/location', { method: 'POST', body: payload, auth: true }),
-  nearby: () => request(CONFIG.liveBaseUrl, '/api/live/nearby', { auth: true }),
-  rideState: (id) => request(CONFIG.liveBaseUrl, `/api/live/rides/${encodeURIComponent(id)}`, { auth: true }),
-  rideLocation: (id, payload) => request(CONFIG.liveBaseUrl, `/api/live/rides/${encodeURIComponent(id)}/location`, { method: 'POST', body: payload, auth: true })
+  ...liveClient,
+  health: (options = {}) => request(CONFIG.liveBaseUrl, '/health', options),
+  presence: (payload, options = {}) =>
+    request(CONFIG.liveBaseUrl, '/api/live/presence', { method: 'POST', body: payload, auth: true, ...options }),
+  location: (payload, options = {}) =>
+    request(CONFIG.liveBaseUrl, '/api/live/location', { method: 'POST', body: payload, auth: true, ...options }),
+  nearby: (options = {}) => request(CONFIG.liveBaseUrl, '/api/live/nearby', { auth: true, ...options }),
+  rideState: (id, options = {}) =>
+    request(CONFIG.liveBaseUrl, `/api/live/rides/${encodeURIComponent(id)}`, { auth: true, ...options }),
+  rideLocation: (id, payload, options = {}) =>
+    request(CONFIG.liveBaseUrl, `/api/live/rides/${encodeURIComponent(id)}/location`, {
+      method: 'POST',
+      body: payload,
+      auth: true,
+      ...options
+    })
 };

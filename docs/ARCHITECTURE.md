@@ -5,7 +5,8 @@ Browser (Vite SPA + PWA)
   ├─ MapLibre map (style URL; honest fallback when tiles fail)
   ├─ IndexedDB: places, recents, queue, cache, downloads, votes, rides, settings
   ├─ Deterministic routing engine (shared/routing-engine.js)
-  ├─ Transit dataset: Render API → IndexedDB cache → bundled JSON
+  ├─ Transit dataset: IndexedDB/bundled cache first → Render API refresh
+  ├─ Public places and stops → OpenStreetMap (Overpass, Nominatim), cached
   ├─ Community / reports / votes → Supabase (RLS) or Render API, offline queue fallback
   ├─ Auth → Supabase (email code or password)
   └─ Live presence and ride tracking → Cloudflare Worker (real GPS only)
@@ -25,6 +26,16 @@ Browser (Vite SPA + PWA)
 `shared/routing-engine.js` builds a graph of stops, per-route segments and walking links (≤900 m). It runs Dijkstra once per criterion (`cheapest`, `fastest`, `leastWalking`, `fewestTransfers`), merges consecutive edges into legs, and returns the best journeys. The browser imports the same file as the API, so offline and online results are identical.
 
 Fares come from each route record. Missing fares stay `null` and render `তথ্য নেই`. Times are distance-normalised from the route's own duration and labelled `আনুমানিক`. No LLM participates.
+
+## Public data
+
+- OpenStreetMap is the only external geographic source. `src/js/publicdata.js` queries it.
+  - **Overpass API** for nearby bus stops and stations. Several public instances are tried once each; a refusal or timeout keeps the previous cache.
+  - **Nominatim** for place search when the local dataset has no match. One request at a time, at least about one second apart, with a viewbox bias to the device position.
+- Records are validated before use: coordinates must be finite and non-zero, names must be present, and duplicates are dropped.
+- Every record carries `source`, `sourceUrl`, `license` and `verified: false`. The UI labels these results "Not verified" and shows the ODbL attribution.
+- Results are cached in IndexedDB. The interface shows the last successful update time and keeps the cache when a request fails.
+- No scraping, no paid API workarounds, no invented stops or places.
 
 ## Offline and sync
 

@@ -1,8 +1,10 @@
 import { searchPlaces, browsePlaces, typeLabel, loadDataset, datasetInfo } from '../transit.js';
 import { addRecent, recents, savePlace } from '../storage.js';
-import { icon, esc, toast, emptyState, skeletonRows, notice } from '../ui.js';
+import { icon, esc, toast, emptyState, skeletonRows, notice, relativeTime } from '../ui.js';
 import { navigate, goBack } from '../router.js';
 import { setState } from '../state.js';
+import { lastPosition } from '../map.js';
+import { nearbyPublicStops, searchPublicPlaces, OSM_ATTRIBUTION } from '../publicdata.js';
 import { t } from '../i18n.js';
 
 const FILTERS = [
@@ -52,11 +54,12 @@ export async function render(view, params = {}) {
   });
 
   function rowHtml(row) {
+    const unverified = row.verified === false;
     return `<button type="button" class="suggestion-row" data-id="${esc(row.id)}">
       <span class="pin">${icon(row.type === 'stop' ? 'bus' : 'pin')}</span>
       <span>
         <span class="name">${esc(row.name)}</span>
-        <span class="kind">${esc(typeLabel(row.type))}${row.nameEn ? ` · ${esc(row.nameEn)}` : ''}</span>
+        <span class="kind">${esc(typeLabel(row.type))}${row.nameEn ? ` · ${esc(row.nameEn)}` : ''}${row.address ? ` · ${esc(row.address)}` : ''}${row.distance != null ? ` · ${esc(`${row.distance} m`)}` : ''}${unverified ? ` · ${esc(t('app.unverified'))}` : ''}</span>
       </span>
       <span class="go">${icon('chevron')}</span>
     </button>`;
@@ -116,18 +119,39 @@ export async function render(view, params = {}) {
       await loadDataset();
       const rows = await searchPlaces(query, { types, limit: 16 });
       if (!rows.length) {
-        results.innerHTML = emptyState(t('search.emptyTitle'), t('search.emptyHint'), 'search');
+        await loadPublicResults(query);
         return;
       }
-      results.innerHTML = `<div class="list">${rows.map(rowHtml).join('')}</div>`;
+      results.innerHTML = `<div class="list">${rows.map(rowHtml).join('')}</div>
+        <button type="button" class="text-btn tiny" id="osmMore">${esc(t('search.osmMore'))}</button>`;
       bind(rows);
+      results.querySelector('#osmMore')?.addEventListener('click', () => loadPublicResults(query));
     } catch {
       results.innerHTML = notice(esc(t('search.errorTitle')), 'error');
     }
   }
 
+  /** Places from OpenStreetMap when the local dataset has no match. */
+  async function loadPublicResults(query) {
+    results.innerHTML = skeletonRows(2);
+    const result = await searchPublicPlaces(query, { limit: 8, near: lastPosition() });
+    if (!results.isConnected || input.value.trim() !== query) return;
+    if (!result.rows.length) {
+      results.innerHTML = emptyState(t('search.emptyTitle'), t('search.emptyHint'), 'search');
+      return;
+    }
+    results.innerHTML = `<div class="section-title"><span>${esc(t('search.osmTitle'))}</span></div>
+      <div class="list">${result.rows.map(rowHtml).join('')}</div>
+      <p class="hint-line">${esc(t('search.osmNote'))}</p>
+      <p class="hint-line">${esc(OSM_ATTRIBUTION)}${result.updatedAt ? ` · ${esc(t('data.lastUpdated', { time: relativeTime(result.updatedAt) }))}` : ''}</p>`;
+    results.querySelectorAll('[data-id]').forEach((button) => {
+      button.addEventListener('click', () => select(result.rows.find((row) => row.id === button.dataset.id)));
+    });
+  }
+
   async function renderIdle() {
     const [recent, info] = await Promise.all([recents(), Promise.resolve(datasetInfo())]);
+    const position = lastPosition();
     results.innerHTML = `
       ${recent.length
         ? `<div class="section-title"><span>${esc(t('search.recent'))}</span></div>
@@ -136,8 +160,10 @@ export async function render(view, params = {}) {
             <span class="go">${icon('chevron')}</span></button>`).join('')}</div>`
         : ''}
       ${info.hasData ? '' : notice(esc(t('search.noData')), 'warn')}
+      ${info.syncedAt ? `<p class="hint-line">${esc(t('data.lastUpdated', { time: relativeTime(info.syncedAt) }))}</p>` : ''}
       <div class="section-title"><span>${esc(t('search.suggestions'))}</span></div>
-      <div class="list">${suggestions().map((q) => `<button type="button" class="list-row" data-query="${esc(q)}"><span>${esc(q)}</span><span class="val">${icon('chevron')}</span></button>`).join('')}</div>`;
+      <div class="list">${suggestions().map((q) => `<button type="button" class="list-row" data-query="${esc(q)}"><span>${esc(q)}</span><span class="val">${icon('chevron')}</span></button>`).join('')}</div>
+      ${position ? `<div class="section-title"><span>${esc(t('data.publicStops'))}</span></div><div id="publicStops">${skeletonRows(2)}</div>` : ''}`;
     results.querySelectorAll('[data-recent]').forEach((button) => {
       button.addEventListener('click', () => {
         const row = recent.find((r) => r.id === button.dataset.recent);
@@ -149,6 +175,26 @@ export async function render(view, params = {}) {
         input.value = button.dataset.query;
         run(input.value);
       });
+    });
+    if (position) loadPublicStops(position);
+  }
+
+  /** OpenStreetMap stops near the device. Always labelled as unverified. */
+  async function loadPublicStops(position) {
+    const host = view.querySelector('#publicStops');
+    if (!host) return;
+    const result = await nearbyPublicStops({ lat: position.lat, lon: position.lon });
+    if (!host.isConnected) return;
+    if (!result.rows.length) {
+      const message = result.source === 'none' ? t('data.publicStopsUnavailable') : t('data.publicStopsEmpty');
+      host.outerHTML = `<p class="hint-line">${esc(message)}</p>`;
+      return;
+    }
+    host.innerHTML = `<div class="list">${result.rows.slice(0, 8).map(rowHtml).join('')}</div>
+      <p class="hint-line">${esc(t('data.publicStopsNote'))}</p>
+      <p class="hint-line">${esc(OSM_ATTRIBUTION)}${result.updatedAt ? ` · ${esc(t('data.lastUpdated', { time: relativeTime(result.updatedAt) }))}` : ''}</p>`;
+    host.querySelectorAll('[data-id]').forEach((button) => {
+      button.addEventListener('click', () => select(result.rows.find((row) => row.id === button.dataset.id)));
     });
   }
 

@@ -8,7 +8,16 @@ import { setState, getState } from './state.js';
 import { navigate, renderFromLocation, pageFromHash } from './router.js';
 import { openDrawer, closeDrawer } from './drawer.js';
 import { startSync } from './sync.js';
-import { getSession, onAuthChange, currentUser } from './auth.js';
+import {
+  getSession,
+  onAuthChange,
+  currentUser,
+  authUrlError,
+  clearAuthParams,
+  recoveryRequested,
+  AUTH_BOOT
+} from './auth.js';
+import { promptForPhone } from './account.js';
 import { initMap } from './map.js';
 import { loadDataset } from './transit.js';
 import { applyI18n, mountIcons } from './ui.js';
@@ -36,13 +45,20 @@ function setConnection(online) {
   if (badge) badge.hidden = online;
 }
 
+/**
+ * Restore the persisted Supabase session before the first screen is mounted.
+ * getSession() reads local storage (works offline) and processes a confirmation
+ * link that the SDK found in the URL.
+ */
 async function restoreUser() {
   try {
     const session = await getSession();
-    const user = session ? await currentUser() : null;
-    setState({ user });
+    const user = session ? (session.user || (await currentUser())) : null;
+    setState({ user: user || null });
+    return user || null;
   } catch {
     setState({ user: null });
+    return null;
   }
 }
 
@@ -88,6 +104,27 @@ async function registerServiceWorker() {
   }
 }
 
+/** After a confirmation/recovery link, choose the correct first screen. */
+function resolveAuthLanding() {
+  const failed = Boolean(authUrlError());
+  const recovery = recoveryRequested();
+  const fromLink = AUTH_BOOT.hasSessionParams || Boolean(AUTH_BOOT.type);
+
+  if (recovery) {
+    clearAuthParams('#/auth');
+    return 'auth';
+  }
+  if (failed || (fromLink && !getState().user)) {
+    clearAuthParams('#/auth');
+    return 'auth';
+  }
+  if (fromLink) {
+    clearAuthParams('#/home');
+    return 'home';
+  }
+  return null;
+}
+
 async function boot() {
   document.documentElement.lang = getLocale();
   syncShareMetadata();
@@ -96,8 +133,19 @@ async function boot() {
   mountIcons();
   wireChrome();
   initMap();
-  restoreUser();
-  onAuthChange((user) => setState({ user }));
+
+  const user = await restoreUser();
+
+  onAuthChange((nextUser, event) => {
+    setState({ user: nextUser });
+    if (event === 'SIGNED_OUT') return;
+    if (nextUser && document.body.dataset.booted) {
+      // A confirmation or sign-in finished in this tab; leave the auth screen.
+      if (getState().page === 'auth' && !recoveryRequested()) navigate('home', {}, { replace: true });
+      promptForPhone().catch(() => {});
+    }
+  });
+
   startSync();
   registerServiceWorker();
   loadDataset().catch(() => {});
@@ -105,7 +153,13 @@ async function boot() {
   if (!location.hash) history.replaceState({ page: 'home' }, '', '#/home');
 
   await showIntro(t('intro.tagline'));
-  await renderFromLocation();
+  document.body.dataset.booted = '1';
+
+  const landing = resolveAuthLanding();
+  if (landing) await navigate(landing, {}, { replace: true });
+  else await renderFromLocation();
+
+  if ((user || getState().user) && getState().page !== 'auth') promptForPhone().catch(() => {});
 }
 
 if (document.readyState === 'loading') {

@@ -1,6 +1,7 @@
 import { getState, setState } from '../state.js';
 import { navigate } from '../router.js';
 import { lastPosition, locate } from '../map.js';
+import { savedPhone, savePhone, normalizePhone } from '../auth.js';
 import { VEHICLES, estimateFare, pricingConfigured, tariffNote } from '../pricing.js';
 import { requestRide, rideStatus, cancelRide, rideAvailability, rideStatusLabel, liveTrackingAvailable } from '../ride.js';
 import { apiConfigured } from '../config.js';
@@ -37,6 +38,7 @@ export async function render(view) {
   const destination = getState().rideDestination;
   const distance = haversine(pickup, destination);
   let vehicle = state.rideVehicle || 'motorcycle';
+  let contactPhone = (await savedPhone()) || '';
   const availability = rideAvailability();
 
   function quote() {
@@ -60,6 +62,14 @@ export async function render(view) {
           <span class="value ${destination ? '' : 'empty'}">${esc(destination?.name || t('ride.chooseDest'))}</span>${icon('chevron')}
         </button>
       </div>
+
+      ${state.user
+        ? `<label class="field mt-sm"><span>${esc(t('ride.contactPhone'))}</span>
+            <input class="input" id="contactPhone" type="tel" inputmode="tel" autocomplete="tel"
+              value="${esc(contactPhone)}" placeholder="${esc(t('ride.contactPhoneHint'))}">
+            <span class="hint-line">${esc(t('ride.contactPhoneNote'))}</span>
+          </label>`
+        : ''}
 
       <div class="vehicle-grid mt">
         ${VEHICLES.map((v) => `<button type="button" class="vehicle" data-vehicle="${v.id}" aria-pressed="${v.id === vehicle}">
@@ -88,7 +98,29 @@ export async function render(view) {
 
   view.innerHTML = bodyHtml();
 
+  function bindPhone() {
+    const input = view.querySelector('#contactPhone');
+    if (!input) return;
+    input.addEventListener('change', async () => {
+      const raw = input.value.trim();
+      contactPhone = raw;
+      if (!raw) return;
+      if (!normalizePhone(raw)) {
+        toast(t('phone.invalid'), 'bad');
+        return;
+      }
+      try {
+        contactPhone = await savePhone(raw);
+        input.value = contactPhone;
+        toast(t('profile.phoneSaved'), 'good');
+      } catch {
+        /* the ride can still be booked; the number is saved when possible */
+      }
+    });
+  }
+
   function bind() {
+    bindPhone();
     view.querySelector('#pickupRow').addEventListener('click', () => navigate('search', { target: 'ride_pickup' }));
     view.querySelector('#destRow').addEventListener('click', () => navigate('search', { target: 'ride_destination' }));
     view.querySelector('#rideSignIn')?.addEventListener('click', () => navigate('auth'));
