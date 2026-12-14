@@ -1,0 +1,11 @@
+{
+  "version": "unverified-2026-12-14",
+  "dataset": "none",
+  "area": null,
+  "updatedAt": null,
+  "notice": "No verified transport records are loaded. Add verified routes, stops and fares before travel.",
+  "stops": [],
+  "places": [],
+  "routes": [],
+  "serviceAlerts": []
+}

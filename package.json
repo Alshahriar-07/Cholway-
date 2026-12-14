@@ -1,0 +1,28 @@
+{
+  "name": "cholway",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "api:dev": "npm --prefix server run dev",
+    "api:start": "npm --prefix server start",
+    "fonts": "node scripts/fetch-fonts.js",
+    "validate:transit": "node scripts/validate-transit.js",
+    "sync:data": "node scripts/sync-server-data.js",
+    "smoke:engine": "node scripts/smoke-engine.js",
+    "check": "node scripts/validate-transit.js && node --check shared/routing-engine.js && node --check server/src/index.js && node --check cloudflare-worker/src/index.js"
+  },
+  "dependencies": {
+    "@fontsource/hind-siliguri": "^5.0.12",
+    "@fontsource/inter": "^5.3.2",
+    "@supabase/supabase-js": "^2.45.4",
+    "lucide": "^1.91.0",
+    "maplibre-gl": "^4.7.1"
+  },
+  "devDependencies": {
+    "vite": "^5.4.8"
+  }
+}

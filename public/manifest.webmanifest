@@ -1,0 +1,33 @@
+{
+  "name": "CHOLWAY — পথ চেনা এখন আরও সহজ",
+  "short_name": "CHOLWAY",
+  "description": "বাংলাদেশের অফলাইন-প্রথম ম্যাপ, বাস রুট, কমিউনিটি ও রাইড অ্যাপ।",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F7F7F5",
+  "theme_color": "#F7F7F5",
+  "lang": "bn",
+  "dir": "ltr",
+  "orientation": "portrait",
+  "categories": ["navigation", "travel", "utilities"],
+  "icons": [
+    {
+      "src": "/assets/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    { "name": "রুট খুঁজুন", "url": "/#/navigation" },
+    { "name": "কমিউনিটি", "url": "/#/community" },
+    { "name": "রিপোর্ট দিন", "url": "/#/report" }
+  ]
+}

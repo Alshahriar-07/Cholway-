@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#F7F7F5">
+  <meta name="description" content="CHOLWAY — maps, local transport routes and rides. Offline first.">
+  <title>CHOLWAY — Navigate with confidence</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/icon.png" sizes="any">
+  <link rel="apple-touch-icon" href="/assets/icon.png">
+  <link rel="stylesheet" href="/src/css/styles.css">
+  <script type="module" src="/src/js/main.js"></script>
+</head>
+<body>
+  <div id="app" class="app">
+    <div id="mapLayer" class="map-layer" hidden>
+      <div id="map" role="application" aria-label="Interactive map"></div>
+    </div>
+
+    <header class="topbar" id="topbar">
+      <button class="brand-btn" id="menuBtn" aria-label="Open menu" data-i18n-aria="app.menu">
+        <img class="brand-img" src="/assets/icon.png" alt="" width="34" height="34">
+        <span class="brand-chev" data-icon="chevron" data-icon-size="14"></span>
+      </button>
+      <button class="search-pill" id="searchBtn" aria-label="Search places" data-i18n-aria="search.placeholder">
+        <span class="search-icon" data-icon="search" data-icon-size="18"></span>
+        <span class="search-label" data-i18n="app.search">Where do you want to go?</span>
+      </button>
+      <span class="conn-badge" id="connBadge" hidden data-i18n="app.offline">Offline</span>
+    </header>
+
+    <main id="view" class="view" tabindex="-1"></main>
+
+    <nav class="tabbar" id="tabbar" aria-label="Main navigation">
+      <button class="tab" data-tab="home" aria-current="page">
+        <span data-icon="home" data-icon-size="21"></span><small data-i18n="tab.home">Home</small>
+      </button>
+      <button class="tab" data-tab="navigation">
+        <span data-icon="nav" data-icon-size="21"></span><small data-i18n="tab.navigation">Navigation</small>
+      </button>
+      <button class="tab" data-tab="ride">
+        <span data-icon="ride" data-icon-size="21"></span><small data-i18n="tab.ride">Ride</small>
+      </button>
+      <button class="tab" data-tab="profile">
+        <span data-icon="profile" data-icon-size="21"></span><small data-i18n="tab.profile">Profile</small>
+      </button>
+    </nav>
+
+    <div id="overlay" class="overlay-host"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <noscript>CHOLWAY needs JavaScript to run.</noscript>
+</body>
+</html>

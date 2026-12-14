@@ -1,0 +1,23 @@
+name = "cholway-live"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[observability]
+enabled = true
+
+[vars]
+# Comma-separated production origins. Set the real Vercel origin before deploy.
+ALLOWED_ORIGIN = "http://localhost:5173"
+
+[[durable_objects.bindings]]
+name = "RIDE_ROOM"
+class_name = "RideRoom"
+
+[[migrations]]
+tag = "v1"
+new_classes = ["RideRoom"]
+
+# Secrets (never commit values):
+#   npx wrangler secret put SUPABASE_URL
+#   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
