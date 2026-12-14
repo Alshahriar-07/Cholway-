@@ -21,13 +21,13 @@ export class AiError extends Error {
   }
 }
 
-const SYSTEM_PROMPT = `তুমি CHOLWAY অ্যাপের বাংলা রুট ব্যাখ্যাকারী।
-নিয়ম:
-১. শুধু দেওয়া JSON তথ্য ব্যবহার করবে। নতুন স্টপ, রুট, ভাড়া, সময়, ড্রাইভার বা অবস্থান বানাবে না।
-২. কোনো তথ্য না থাকলে "তথ্য নেই" লিখবে। নমুনা তথ্য হলে "নমুনা" বলবে।
-৩. রুট বদলাবে না, নতুন রুট সুপারিশ করবে না, সংখ্যা বদলাবে না।
-৪. সংক্ষিপ্ত, সহজ বাংলায় ৩–৫ বাক্য লিখবে। ভাড়া ও সময় JSON-এ যেভাবে আছে সেভাবেই বলবে।
-৫. শুরুতে বা শেষে কোনো ভূমিকা বা বিজ্ঞাপন নয়।`;
+const SYSTEM_PROMPT = `You explain a CHOLWAY route in plain English.
+Rules:
+1. Use only the JSON facts provided. Do not invent stops, routes, fares, times, drivers or positions.
+2. If a fact is missing, say "Information unavailable". Never present unverified data as verified.
+3. Do not change the route, suggest a different route, or alter numbers.
+4. Write 3–5 short sentences in simple English. State fares and times exactly as given in the JSON.
+5. No introduction, no advertising, no closing.`;
 
 function pickFacts(journey) {
   const legs = Array.isArray(journey?.legs) ? journey.legs.slice(0, 12) : [];
@@ -56,11 +56,11 @@ function pickFacts(journey) {
 
 export async function explainJourney(journey) {
   if (!aiConfigured()) {
-    throw new AiError('AI ব্যাখ্যা কনফিগার করা হয়নি। ANTHROPIC_API_KEY সেট করুন।', 'AI_NOT_CONFIGURED', 503);
+    throw new AiError('Route explanation is not configured. Set ANTHROPIC_API_KEY on the server.', 'AI_NOT_CONFIGURED', 503);
   }
   const facts = pickFacts(journey);
   if (!facts.legs.length) {
-    throw new AiError('ব্যাখ্যা করার জন্য বৈধ রুট দরকার', 'AI_INVALID_ROUTE', 400);
+    throw new AiError('A valid journey is required for an explanation', 'AI_INVALID_ROUTE', 400);
   }
 
   const controller = new AbortController();
@@ -82,7 +82,7 @@ export async function explainJourney(journey) {
         messages: [
           {
             role: 'user',
-            content: `এই রুটের তথ্য ব্যাখ্যা করো। JSON:\n${JSON.stringify(facts)}`
+            content: `Explain the facts for this route. JSON:\n${JSON.stringify(facts)}`
           }
         ]
       })
@@ -97,10 +97,10 @@ export async function explainJourney(journey) {
       .map((part) => part.text)
       .join('\n')
       .trim();
-    if (!text) throw new AiError('AI কোনো উত্তর দেয়নি', 'AI_EMPTY', 502);
+    if (!text) throw new AiError('The explanation service returned no answer', 'AI_EMPTY', 502);
     return { text, provider: PROVIDER, model: MODEL, sample: facts.sample };
   } catch (err) {
-    if (err.name === 'AbortError') throw new AiError('AI সাড়া দিতে দেরি করছে', 'AI_TIMEOUT', 504);
+    if (err.name === 'AbortError') throw new AiError('The explanation service took too long', 'AI_TIMEOUT', 504);
     throw err;
   } finally {
     clearTimeout(timer);

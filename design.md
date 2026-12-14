@@ -15,7 +15,7 @@ Folder: `Design UI-UX/` (PNG + HTML exports). Match files to the screens in sect
 ## 2. Product rules (do not break)
 
 1. Offline first: map, navigation, search, route calculation, saved places and the report queue work without internet. Ride booking, rider matching, live tracking and live traffic are online only.
-2. Never invent routes, fares, times or verification dates. Unverified data is marked আনুমানিক; demo data is marked নমুনা.
+2. Never invent routes, fares, times or verification dates. Unverified data is marked "Estimated". No demo records are bundled.
 3. The routing engine is the only source of routes. AI only explains its results.
 4. Vehicle position comes from real GPS only.
 5. Four bottom tabs only: Home, Navigation, Ride, Profile. Everything else goes in the sidebar.

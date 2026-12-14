@@ -41,7 +41,7 @@ export async function render(view) {
 
   const verification = journey.verified
     ? `${t('app.verified')} · ${journey.lastVerifiedAt ? t('route.lastVerified', { date: dateText(journey.lastVerifiedAt) }) : t('route.neverVerified')}`
-    : `${t('app.estimated')} · ${t('route.neverVerified')}`;
+    : t('route.neverVerified');
   const source = (journey.legs || []).find((l) => l.source)?.source;
 
   view.innerHTML = `<section class="map-screen" aria-label="${esc(t('route.title'))}">
@@ -55,7 +55,7 @@ export async function render(view) {
         </div>
         <div class="route-fare">${fareText(journey.fareComplete ? journey.totalFare : null)}</div>
       </div>
-      <div class="mode-row">${legs.map((l) => modeChip(l)).join('<span class="mode-sep">›</span>')}</div>
+      <div class="mode-row">${legs.map((l) => modeChip(l)).join(`<span class="mode-sep" aria-hidden="true">${icon('chevron', '', 12)}</span>`)}</div>
       ${legList(journey)}
       ${fareRows ? `<div class="fare-box">${fareRows}<div class="divider"></div><div class="fare-line"><span>${esc(t('route.total'))}</span><b>${fareText(journey.fareComplete ? journey.totalFare : null)}</b></div></div>` : ''}
       <div class="between mt-sm">

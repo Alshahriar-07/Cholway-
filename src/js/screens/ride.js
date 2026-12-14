@@ -5,7 +5,7 @@ import { VEHICLES, estimateFare, pricingConfigured, tariffNote } from '../pricin
 import { requestRide, rideStatus, cancelRide, rideAvailability, rideStatusLabel, liveTrackingAvailable } from '../ride.js';
 import { apiConfigured } from '../config.js';
 import { put } from '../storage.js';
-import { icon, esc, toast, fareText, notice, modal, num } from '../ui.js';
+import { icon, esc, toast, fareText, notice, modal } from '../ui.js';
 import { t } from '../i18n.js';
 
 let pollTimer = null;
@@ -194,7 +194,6 @@ export async function render(view) {
     poll(active.id);
   }
 
-  view.querySelector('[data-locate]') || null;
   if (!pickup) {
     locate().then((pos) => {
       setState({ ridePickup: { name: t('nav.myLocation'), lat: pos.lat, lon: pos.lon } });

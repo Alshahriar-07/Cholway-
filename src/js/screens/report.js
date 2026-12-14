@@ -1,7 +1,7 @@
 import { REPORT_TYPES, createReport } from '../community.js';
 import { getState } from '../state.js';
-import { permissionState, GEO, locate, permissionHelp } from '../location.js';
-import { accuracyText } from '../location.js';
+import { permissionState, GEO, permissionHelp, accuracyText } from '../location.js';
+import { locate } from '../map.js';
 import { icon, esc, toast, notice, modal } from '../ui.js';
 import { navigate } from '../router.js';
 import { t } from '../i18n.js';

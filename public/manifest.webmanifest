@@ -1,15 +1,17 @@
 {
-  "name": "CHOLWAY — পথ চেনা এখন আরও সহজ",
+  "id": "/",
+  "name": "CHOLWAY — Smart Maps & Navigation",
   "short_name": "CHOLWAY",
-  "description": "বাংলাদেশের অফলাইন-প্রথম ম্যাপ, বাস রুট, কমিউনিটি ও রাইড অ্যাপ।",
+  "description": "Maps, public transport routes, community road updates and rides for Bangladesh.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "background_color": "#F7F7F5",
   "theme_color": "#F7F7F5",
-  "lang": "bn",
+  "lang": "en",
   "dir": "ltr",
-  "orientation": "portrait",
+  "orientation": "portrait-primary",
   "categories": ["navigation", "travel", "utilities"],
   "icons": [
     {
@@ -26,8 +28,8 @@
     }
   ],
   "shortcuts": [
-    { "name": "রুট খুঁজুন", "url": "/#/navigation" },
-    { "name": "কমিউনিটি", "url": "/#/community" },
-    { "name": "রিপোর্ট দিন", "url": "/#/report" }
+    { "name": "Find a route", "url": "/#/navigation" },
+    { "name": "Community", "url": "/#/community" },
+    { "name": "Report a problem", "url": "/#/report" }
   ]
 }

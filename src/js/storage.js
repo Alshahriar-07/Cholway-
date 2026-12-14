@@ -137,7 +137,7 @@ export async function cacheSet(id, value, meta = {}) {
 /* ---------- settings ---------- */
 const DEFAULT_SETTINGS = {
   id: 'app',
-  language: 'bn',
+  language: 'en',
   voiceGuidance: true,
   shareLocation: false,
   emergencyContact: null,
@@ -145,7 +145,7 @@ const DEFAULT_SETTINGS = {
   largeText: false,
   reducedMotion: false,
   riderVehicle: 'motorcycle',
-  riderArea: 'গাজীপুর',
+  riderArea: 'Dhaka',
   riderRadiusKm: 10,
   updatedAt: null
 };

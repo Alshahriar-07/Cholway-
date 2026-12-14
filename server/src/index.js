@@ -99,11 +99,11 @@ function bearer(req) {
 
 async function requireUser(req, _res, next) {
   try {
-    if (!supabaseConfigured()) throw new HttpError(503, 'AUTH_NOT_CONFIGURED', 'Supabase কনফিগার করা হয়নি');
+    if (!supabaseConfigured()) throw new HttpError(503, 'AUTH_NOT_CONFIGURED', 'Supabase is not configured');
     const token = bearer(req);
-    if (!token) throw new HttpError(401, 'AUTH_REQUIRED', 'সাইন ইন দরকার');
+    if (!token) throw new HttpError(401, 'AUTH_REQUIRED', 'Sign in required');
     const user = await verifyToken(token);
-    if (!user?.id) throw new HttpError(401, 'INVALID_SESSION', 'সেশন বৈধ নয়');
+    if (!user?.id) throw new HttpError(401, 'INVALID_SESSION', 'Session is not valid');
     req.user = user;
     req.token = token;
     next();
@@ -128,7 +128,7 @@ function rateLimit({ windowMs = 60000, max = 120, key = 'general' } = {}) {
     res.setHeader('X-RateLimit-Remaining', String(Math.max(0, max - bucket.count)));
     if (bucket.count > max) {
       res.setHeader('Retry-After', String(Math.ceil((bucket.reset - now) / 1000)));
-      return res.status(429).json({ error: 'RATE_LIMITED', message: 'অনেক বেশি অনুরোধ। কিছুক্ষণ পরে চেষ্টা করুন।' });
+      return res.status(429).json({ error: 'RATE_LIMITED', message: 'Too many requests. Try again in a moment.' });
     }
     next();
   };
@@ -213,7 +213,7 @@ app.get(
   asyncRoute(async (req, res) => {
     const data = await getDataset();
     const route = (data.routes || []).find((r) => r.id === req.params.id);
-    if (!route) throw new HttpError(404, 'ROUTE_NOT_FOUND', 'রুট পাওয়া যায়নি');
+    if (!route) throw new HttpError(404, 'ROUTE_NOT_FOUND', 'Route not found');
     res.json(route);
   })
 );
@@ -242,7 +242,7 @@ app.post(
     const data = await getDataset();
     const from = point(req.body, 'from');
     const to = point(req.body, 'to');
-    if (!from || !to) throw new HttpError(400, 'INVALID_POINTS', 'শুরু ও গন্তব্যের বৈধ লোকেশন দরকার');
+    if (!from || !to) throw new HttpError(400, 'INVALID_POINTS', 'Valid origin and destination are required');
     const criterion = PLAN_CRITERIA.has(req.body?.criterion) ? req.body.criterion : 'cheapest';
     const modes = Array.isArray(req.body?.modes) ? req.body.modes.filter((m) => MODES.has(m)).slice(0, 8) : [];
     const journeys = planJourneys({ data, from, to, criterion, modes });
@@ -255,7 +255,7 @@ app.post(
 app.get(
   '/api/v1/community',
   asyncRoute(async (req, res) => {
-    if (!supabaseConfigured()) throw new HttpError(503, 'COMMUNITY_NOT_CONFIGURED', 'কমিউনিটি সার্ভার কনফিগার করা হয়নি');
+    if (!supabaseConfigured()) throw new HttpError(503, 'COMMUNITY_NOT_CONFIGURED', 'Community server is not configured');
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 30));
     const lat = number(req.query.lat, { min: -90, max: 90 });
     const lon = number(req.query.lon, { min: -180, max: 180 });
@@ -283,11 +283,11 @@ app.post(
     } catch {
       user = null;
     }
-    if (!user) throw new HttpError(401, 'AUTH_REQUIRED', 'রিপোর্ট পাঠাতে সাইন ইন করুন');
+    if (!user) throw new HttpError(401, 'AUTH_REQUIRED', 'Sign in to send a report');
     const body = req.body || {};
-    if (!REPORT_TYPES.has(body.type)) throw new HttpError(400, 'INVALID_TYPE', 'রিপোর্টের ধরন বৈধ নয়');
+    if (!REPORT_TYPES.has(body.type)) throw new HttpError(400, 'INVALID_TYPE', 'Report type is not valid');
     const description = String(body.description || '').trim();
-    if (description.length < 5 || description.length > 280) throw new HttpError(400, 'INVALID_DESCRIPTION', 'বর্ণনা ৫–২৮০ অক্ষরের হতে হবে');
+    if (description.length < 5 || description.length > 280) throw new HttpError(400, 'INVALID_DESCRIPTION', 'Description must be 5–280 characters');
     const lat = number(body.lat, { min: -90, max: 90 });
     const lon = number(body.lon, { min: -180, max: 180 });
     const row = {
@@ -315,11 +315,11 @@ app.post(
   asyncRoute(async (req, res) => {
     const token = bearer(req);
     const user = token ? await verifyToken(token) : null;
-    if (!user) throw new HttpError(401, 'AUTH_REQUIRED', 'ভোট দিতে সাইন ইন করুন');
+    if (!user) throw new HttpError(401, 'AUTH_REQUIRED', 'Sign in to vote');
     const vote = req.body?.vote;
-    if (!VOTES.has(vote)) throw new HttpError(400, 'INVALID_VOTE', 'ভোট বৈধ নয়');
+    if (!VOTES.has(vote)) throw new HttpError(400, 'INVALID_VOTE', 'Vote is not valid');
     const reportId = String(req.params.id || '');
-    if (!/^[0-9a-f-]{36}$/i.test(reportId)) throw new HttpError(400, 'INVALID_REPORT_ID', 'রিপোর্ট আইডি বৈধ নয়');
+    if (!/^[0-9a-f-]{36}$/i.test(reportId)) throw new HttpError(400, 'INVALID_REPORT_ID', 'Report ID is not valid');
     const rows = await db.insert(
       'report_votes',
       { report_id: reportId, user_id: user.id, vote },
@@ -351,9 +351,9 @@ app.post(
   rateLimit({ max: 10, key: 'rides' }),
   asyncRoute(async (req, res) => {
     const { pickup, destination } = ridePoints(req.body);
-    if (!pickup || !destination) throw new HttpError(400, 'INVALID_POINTS', 'পিকআপ ও গন্তব্যের লোকেশন দরকার');
-    if (!VEHICLES.has(req.body?.vehicle)) throw new HttpError(400, 'INVALID_VEHICLE', 'বাহন বৈধ নয়');
-    if (!serviceRoleConfigured()) throw new HttpError(503, 'RIDES_NOT_CONFIGURED', 'রাইড সার্ভার কনফিগার করা হয়নি');
+    if (!pickup || !destination) throw new HttpError(400, 'INVALID_POINTS', 'Pickup and destination are required');
+    if (!VEHICLES.has(req.body?.vehicle)) throw new HttpError(400, 'INVALID_VEHICLE', 'Vehicle is not valid');
+    if (!serviceRoleConfigured()) throw new HttpError(503, 'RIDES_NOT_CONFIGURED', 'Ride server is not configured');
     const row = {
       passenger_id: req.user.id,
       vehicle: req.body.vehicle,
@@ -370,7 +370,7 @@ app.post(
     };
     const inserted = await db.insert('rides', row, { useService: true, prefer: 'return=representation' });
     const ride = inserted?.[0];
-    if (!ride) throw new HttpError(502, 'RIDE_CREATE_FAILED', 'রাইড তৈরি করা যায়নি');
+    if (!ride) throw new HttpError(502, 'RIDE_CREATE_FAILED', 'Could not create the ride');
     await db.insert('ride_events', { ride_id: ride.id, actor_id: req.user.id, type: 'requested', payload: { vehicle: row.vehicle } }, { useService: true }).catch(() => {});
     res.status(201).json({ ride });
   })
@@ -380,7 +380,7 @@ app.get(
   '/api/v1/rides',
   requireUser,
   asyncRoute(async (req, res) => {
-    if (!serviceRoleConfigured()) throw new HttpError(503, 'RIDES_NOT_CONFIGURED', 'রাইড সার্ভার কনফিগার করা হয়নি');
+    if (!serviceRoleConfigured()) throw new HttpError(503, 'RIDES_NOT_CONFIGURED', 'Ride server is not configured');
     const rows = await db.select(
       'rides',
       `select=*&or=(passenger_id.eq.${req.user.id},rider_id.eq.${req.user.id})&order=created_at.desc&limit=30`,
@@ -391,7 +391,7 @@ app.get(
 );
 
 async function findRide(id) {
-  if (!/^[0-9a-f-]{36}$/i.test(String(id))) throw new HttpError(400, 'INVALID_RIDE_ID', 'রাইড আইডি বৈধ নয়');
+  if (!/^[0-9a-f-]{36}$/i.test(String(id))) throw new HttpError(400, 'INVALID_RIDE_ID', 'Ride ID is not valid');
   const rows = await db.select('rides', `select=*&id=eq.${id}&limit=1`, { useService: true });
   return rows?.[0] || null;
 }
@@ -401,8 +401,8 @@ app.get(
   requireUser,
   asyncRoute(async (req, res) => {
     const ride = await findRide(req.params.id);
-    if (!ride) throw new HttpError(404, 'RIDE_NOT_FOUND', 'রাইড পাওয়া যায়নি');
-    if (ride.passenger_id !== req.user.id && ride.rider_id !== req.user.id) throw new HttpError(403, 'FORBIDDEN', 'এই রাইডের তথ্য দেখার অনুমতি নেই');
+    if (!ride) throw new HttpError(404, 'RIDE_NOT_FOUND', 'Ride not found');
+    if (ride.passenger_id !== req.user.id && ride.rider_id !== req.user.id) throw new HttpError(403, 'FORBIDDEN', 'You cannot view this ride');
     let driver = null;
     if (ride.rider_id) {
       const profiles = await db.select('profiles', `select=id,display_name,phone&id=eq.${ride.rider_id}`, { useService: true });
@@ -418,9 +418,9 @@ app.post(
   requireUser,
   asyncRoute(async (req, res) => {
     const ride = await findRide(req.params.id);
-    if (!ride) throw new HttpError(404, 'RIDE_NOT_FOUND', 'রাইড পাওয়া যায়নি');
-    if (ride.passenger_id !== req.user.id) throw new HttpError(403, 'FORBIDDEN', 'শুধু যাত্রী রাইড বাতিল করতে পারেন');
-    if (['completed', 'cancelled'].includes(ride.status)) throw new HttpError(409, 'RIDE_CLOSED', 'রাইড ইতিমধ্যে শেষ');
+    if (!ride) throw new HttpError(404, 'RIDE_NOT_FOUND', 'Ride not found');
+    if (ride.passenger_id !== req.user.id) throw new HttpError(403, 'FORBIDDEN', 'Only the passenger can cancel this ride');
+    if (['completed', 'cancelled'].includes(ride.status)) throw new HttpError(409, 'RIDE_CLOSED', 'Ride is already closed');
     await db.update(
       'rides',
       `id=eq.${ride.id}&passenger_id=eq.${req.user.id}`,
@@ -436,7 +436,7 @@ app.post(
   '/api/v1/riders/availability',
   requireUser,
   asyncRoute(async (req, res) => {
-    if (!serviceRoleConfigured()) throw new HttpError(503, 'RIDERS_NOT_CONFIGURED', 'রাইডার সেবা কনফিগার করা হয়নি');
+    if (!serviceRoleConfigured()) throw new HttpError(503, 'RIDERS_NOT_CONFIGURED', 'Rider service is not configured');
     const available = req.body?.online === true;
     const row = {
       user_id: req.user.id,
@@ -464,7 +464,7 @@ app.get(
   '/api/v1/riders/me',
   requireUser,
   asyncRoute(async (req, res) => {
-    if (!serviceRoleConfigured()) throw new HttpError(503, 'RIDERS_NOT_CONFIGURED', 'রাইডার সেবা কনফিগার করা হয়নি');
+    if (!serviceRoleConfigured()) throw new HttpError(503, 'RIDERS_NOT_CONFIGURED', 'Rider service is not configured');
     const profileRows = await db.select('rider_profiles', `select=*&user_id=eq.${req.user.id}`, { useService: true });
     const profile = profileRows?.[0] || null;
     const startOfDay = new Date();
@@ -499,18 +499,18 @@ app.post(
   '/api/v1/riders/requests/:id/accept',
   requireUser,
   asyncRoute(async (req, res) => {
-    if (!serviceRoleConfigured()) throw new HttpError(503, 'RIDERS_NOT_CONFIGURED', 'রাইডার সেবা কনফিগার করা হয়নি');
+    if (!serviceRoleConfigured()) throw new HttpError(503, 'RIDERS_NOT_CONFIGURED', 'Rider service is not configured');
     const ride = await findRide(req.params.id);
-    if (!ride) throw new HttpError(404, 'RIDE_NOT_FOUND', 'রিকোয়েস্ট পাওয়া যায়নি');
-    if (ride.passenger_id === req.user.id) throw new HttpError(403, 'FORBIDDEN', 'নিজের রাইড গ্রহণ করা যায় না');
-    if (ride.rider_id && ride.rider_id !== req.user.id) throw new HttpError(409, 'ALREADY_ASSIGNED', 'রিকোয়েস্ট ইতিমধ্যে নেওয়া হয়েছে');
+    if (!ride) throw new HttpError(404, 'RIDE_NOT_FOUND', 'Request not found');
+    if (ride.passenger_id === req.user.id) throw new HttpError(403, 'FORBIDDEN', 'You cannot accept your own ride');
+    if (ride.rider_id && ride.rider_id !== req.user.id) throw new HttpError(409, 'ALREADY_ASSIGNED', 'Request already taken');
     const updated = await db.update(
       'rides',
       `id=eq.${ride.id}&status=in.(requested,searching)`,
       { rider_id: req.user.id, status: 'accepted', accepted_at: new Date().toISOString() },
       { useService: true, prefer: 'return=representation' }
     );
-    if (!updated?.length) throw new HttpError(409, 'RIDE_UNAVAILABLE', 'রিকোয়েস্টটি আর খোলা নেই');
+    if (!updated?.length) throw new HttpError(409, 'RIDE_UNAVAILABLE', 'Request is no longer open');
     await db.insert('ride_events', { ride_id: ride.id, actor_id: req.user.id, type: 'accepted', payload: {} }, { useService: true }).catch(() => {});
     res.json({ ride: updated[0] });
   })
@@ -521,7 +521,7 @@ app.post(
   requireUser,
   asyncRoute(async (req, res) => {
     const ride = await findRide(req.params.id);
-    if (!ride) throw new HttpError(404, 'RIDE_NOT_FOUND', 'রিকোয়েস্ট পাওয়া যায়নি');
+    if (!ride) throw new HttpError(404, 'RIDE_NOT_FOUND', 'Request not found');
     await db.insert('ride_events', { ride_id: ride.id, actor_id: req.user.id, type: 'declined', payload: {} }, { useService: true }).catch(() => {});
     res.json({ ok: true });
   })
@@ -533,8 +533,8 @@ app.post(
   rateLimit({ max: 20, key: 'ai' }),
   asyncRoute(async (req, res) => {
     const journey = req.body?.journey;
-    if (!journey || !Array.isArray(journey.legs)) throw new HttpError(400, 'INVALID_JOURNEY', 'ব্যাখ্যার জন্য রুট দরকার');
-    if (JSON.stringify(journey).length > 12000) throw new HttpError(413, 'JOURNEY_TOO_LARGE', 'রুটের তথ্য বেশি বড়');
+    if (!journey || !Array.isArray(journey.legs)) throw new HttpError(400, 'INVALID_JOURNEY', 'A journey is required');
+    if (JSON.stringify(journey).length > 12000) throw new HttpError(413, 'JOURNEY_TOO_LARGE', 'Journey data is too large');
     const result = await explainJourney(journey);
     res.json(result);
   })
@@ -542,7 +542,7 @@ app.post(
 
 /* ---------- fallbacks ---------- */
 app.use((req, res) => {
-  res.status(404).json({ error: 'NOT_FOUND', message: `অজানা endpoint: ${req.method} ${req.path}` });
+  res.status(404).json({ error: 'NOT_FOUND', message: `Unknown endpoint: ${req.method} ${req.path}` });
 });
 
 app.use((err, _req, res, _next) => {
@@ -552,8 +552,8 @@ app.use((err, _req, res, _next) => {
   const safeMessage =
     status >= 500 && !(err instanceof SupabaseError)
       ? code === 'AI_NOT_CONFIGURED'
-        ? 'AI ব্যাখ্যা কনফিগার করা হয়নি'
-        : 'সার্ভারে সমস্যা হয়েছে'
+        ? 'Route explanation is not configured'
+        : 'Server error'
       : err.message;
   res.status(status).json({ error: code, message: safeMessage });
 });

@@ -2,7 +2,7 @@
 
 Base path: `/api/v1`. JSON in, JSON out. Body limit 128 kB. General rate limit 150 requests/minute per IP; write routes have tighter limits. Authenticated routes need `Authorization: Bearer <supabase-access-token>`.
 
-Errors use `{ "error": "CODE", "message": "বাংলা বার্তা" }`. 5xx messages are generic by design.
+Errors use `{ "error": "CODE", "message": "English message" }`. 5xx messages are generic by design.
 
 ## Public
 
@@ -26,8 +26,8 @@ Up to 20 stops/places matching name, English name or alias.
 Body:
 ```json
 {
-  "from": { "name": "শাহবাগ", "lat": 23.7389, "lon": 90.3957 },
-  "to":   { "name": "মিরপুর ১০", "lat": 23.8069, "lon": 90.3687 },
+  "from": { "name": "Shahbagh", "lat": 23.7389, "lon": 90.3957 },
+  "to":   { "name": "Mirpur 10", "lat": 23.8069, "lon": 90.3687 },
   "criterion": "cheapest",
   "modes": ["bus", "leguna"]
 }
@@ -43,7 +43,7 @@ Requires Supabase. Returns `community_reports_with_counts` rows (status, vote co
 
 ### `POST /community` (auth)
 ```json
-{ "type": "traffic", "description": "রাস্তার এক পাশ বন্ধ", "lat": 23.7, "lon": 90.4, "clientId": "..." }
+{ "type": "traffic", "description": "One side of the road is closed", "lat": 23.7, "lon": 90.4, "clientId": "..." }
 ```
 Valid types: the 11 report types in `REPORT_TYPES`. Description 5–280 characters. Duplicate `clientId` returns `{ "duplicate": true }`.
 
@@ -58,12 +58,12 @@ The caller's own reports.
 ### `POST /rides` (auth)
 ```json
 {
-  "pickup": { "name": "শাহবাগ", "lat": 23.7389, "lon": 90.3957 },
-  "destination": { "name": "মিরপুর ১০", "lat": 23.8069, "lon": 90.3687 },
+  "pickup": { "name": "Shahbagh", "lat": 23.7389, "lon": 90.3957 },
+  "destination": { "name": "Mirpur 10", "lat": 23.8069, "lon": 90.3687 },
   "vehicle": "motorcycle",
   "quotedFareLow": 180,
   "quotedFareHigh": 220,
-  "quoteSample": true
+  "quoteSample": false
 }
 ```
 Creates a ride with status `requested`. Requires `SUPABASE_SERVICE_ROLE_KEY`.
@@ -98,7 +98,7 @@ Rate limit: 20/minute.
 
 ## Cloudflare Worker (live)
 
-Base from `VITE_LIVE_API_BASE`. All routes require a Supabase bearer token.
+Base from `VITE_LIVE_API_BASE_URL`. All routes require a Supabase bearer token.
 
 | Route | Method | Purpose |
 | --- | --- | --- |

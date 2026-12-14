@@ -1,199 +1,175 @@
 import { getState } from '../state.js';
-import { navigate, goBack } from '../router.js';
-import { live, api } from '../api.js';
-import { getSession } from '../auth.js';
+import { navigate } from '../router.js';
 import { getSettings, saveSettings } from '../storage.js';
-import { estimateFare } from '../../../shared/ride-pricing.js';
-import { icon, esc, toast, notice, modal, bn, fareText } from '../ui.js';
-import { lastPosition, locate } from '../map.js';
+import { api, live } from '../api.js';
+import { apiConfigured, liveConfigured } from '../config.js';
+import { locate } from '../map.js';
+import { icon, esc, toast, notice, modal, emptyState, skeletonRows } from '../ui.js';
+import { t } from '../i18n.js';
 
-let poll = null;
+let pollTimer = null;
 
-function clearPoll() {
-  if (poll) clearInterval(poll);
-  poll = null;
+function stopPolling() {
+  if (pollTimer) clearTimeout(pollTimer);
+  pollTimer = null;
 }
 
 export async function render(view) {
-  clearPoll();
+  stopPolling();
+  const state = getState();
   const settings = await getSettings();
-  const session = await getSession();
-  let online = false;
-  let dashboard = null;
-  let requests = [];
-  let busy = false;
+  let online = !!settings.riderOnline;
+  let area = settings.riderArea || 'Dhaka';
+  let radius = Number(settings.riderRadiusKm) || 10;
+  let vehicle = settings.riderVehicle || 'motorcycle';
+  const signedIn = !!state.user;
+  const configured = apiConfigured && liveConfigured;
 
-  view.innerHTML = `<div class="page" aria-label="Rider Mode">
-    <div class="page-head">
-      <button class="back-btn" id="backBtn" aria-label="ফিরে যান">${icon('back')}</button>
-      <h1>Rider Mode</h1>
+  view.innerHTML = `<div class="page" aria-label="${esc(t('rider.title'))}">
+    <div class="page-head"><h1 class="page-title">${esc(t('rider.title'))}</h1></div>
+    ${!configured ? notice(esc(t('rider.configure')), 'warn') : ''}
+    ${!signedIn ? `${notice(esc(t('rider.signIn')), '')}<button type="button" class="btn btn-secondary btn-block mt-sm" id="riderSignIn">${esc(t('profile.signIn'))}</button>` : ''}
+
+    <button type="button" class="rider-toggle ${online ? '' : 'off'} mt" id="toggle" ${configured && signedIn ? '' : 'disabled'}>
+      ${esc(online ? t('rider.online') : t('rider.offline'))}
+    </button>
+
+    <div class="panel mt">
+      <div class="between"><span class="muted">${esc(t('rider.area'))}</span><button type="button" class="text-btn" id="editArea">${esc(area)}</button></div>
+      <div class="between"><span class="muted">${esc(t('rider.radius'))}</span><button type="button" class="text-btn" id="editRadius">${esc(`${radius} km`)}</button></div>
+      <div class="between"><span class="muted">${esc(t('rider.vehicle'))}</span><button type="button" class="text-btn" id="editVehicle">${esc(t(vehicle === 'car' ? 'ride.car' : vehicle === 'cng' ? 'ride.cng' : 'rider.motorcycle'))}</button></div>
     </div>
-    <div id="riderNotice"></div>
-    <button class="online-btn mt-sm" id="onlineBtn">অফলাইন আছেন</button>
-    <div class="list-group mt">
-      <div class="list-row"><span>আজকের আয়</span><span class="val" id="earnings">তথ্য নেই</span></div>
-      <div class="list-row"><span>আজকের রাইড</span><span class="val" id="ridesCount">তথ্য নেই</span></div>
-      <button class="list-row" data-edit="area"><span>এলাকা</span><span class="val">${esc(settings.riderArea)}${icon('chevron')}</span></button>
-      <button class="list-row" data-edit="radius"><span>সার্ভিস রেডিয়াস</span><span class="val">${bn(settings.riderRadiusKm)} কি.মি.${icon('chevron')}</span></button>
-      <button class="list-row" data-edit="vehicle"><span>বাহন</span><span class="val">${esc(settings.riderVehicle === 'motorcycle' ? 'মোটরসাইকেল' : settings.riderVehicle)}${icon('chevron')}</span></button>
+
+    <div class="profile-actions mt">
+      <div class="panel"><span class="muted tiny">${esc(t('rider.todayEarnings'))}</span><strong id="earnings">—</strong></div>
+      <div class="panel"><span class="muted tiny">${esc(t('rider.todayRides'))}</span><strong id="rides">—</strong></div>
     </div>
-    <div id="requestHost" class="mt"></div>
-    <p class="hint-line">Rider Mode বাস্তব সার্ভার ও GPS ছাড়া চালু হয় না। কোনো নকল ড্রাইভার বা ভুয়া অবস্থান দেখানো হয় না।</p>
+
+    <div class="section-title"><span>${esc(t('rider.requests'))}</span></div>
+    <div id="requests">${skeletonRows(2)}</div>
+    <p class="hint-line">${esc(t('rider.note'))}</p>
   </div>`;
 
-  const noticeHost = view.querySelector('#riderNotice');
-  const onlineBtn = view.querySelector('#onlineBtn');
-  const requestHost = view.querySelector('#requestHost');
+  view.querySelector('#riderSignIn')?.addEventListener('click', () => navigate('auth'));
 
-  function paintOnline() {
-    onlineBtn.textContent = online ? 'অনলাইনে আছেন' : 'অফলাইন আছেন';
-    onlineBtn.classList.toggle('off', !online);
-    onlineBtn.setAttribute('aria-pressed', String(online));
-  }
-
-  function paintRequests() {
-    if (!requests.length) {
-      requestHost.innerHTML = '';
+  view.querySelector('#toggle').addEventListener('click', async () => {
+    if (online) {
+      online = false;
+      await saveSettings({ riderOnline: false });
+      await updateAvailability();
+      render(view);
       return;
     }
-    requestHost.innerHTML = `<div class="section-title"><span>নতুন রিকোয়েস্ট</span><span class="hint">${bn(requests.length)}টি</span></div>
-      ${requests
-        .map(
-          (r) => `<div class="request-card mt-sm" data-req="${esc(r.id)}">
-            <div class="between"><b>${esc(r.pickup?.name || 'পিকআপ')} → ${esc(r.destination?.name || 'গন্তব্য')}</b>
-            <span>${r.distanceMeters ? `${bn((r.distanceMeters / 1000).toFixed(1))} কি.মি.` : 'তথ্য নেই'}</span></div>
-            <div class="muted tiny">${esc(r.vehicle || 'বাহন')} · প্রস্তাবিত ভাড়া ${fareText(r.quotedFareLow ?? null)}</div>
-            <div class="request-actions">
-              <button class="secondary-btn" data-decline="${esc(r.id)}">বাতিল</button>
-              <button class="primary-btn" data-accept="${esc(r.id)}">গ্রহণ করুন</button>
-            </div>
-          </div>`
-        )
-        .join('')}`;
-    requestHost.querySelectorAll('[data-accept]').forEach((button) => {
-      button.addEventListener('click', () => respond(button.dataset.accept, true));
+    const ok = await modal({ title: t('rider.locationTitle'), body: `<p>${esc(t('rider.locationBody'))}</p>`, confirmText: t('rider.enable') });
+    if (!ok) return;
+    try {
+      const pos = await locate();
+      await saveSettings({ riderOnline: true, shareLocation: true, riderArea: area, riderRadiusKm: radius, riderVehicle: vehicle });
+      online = true;
+      await live.presence({ online: true, area, lat: pos.lat, lon: pos.lon, vehicle });
+      await live.location({ lat: pos.lat, lon: pos.lon, heading: pos.heading, speed: pos.speed, at: pos.at });
+      toast(t('rider.online'), 'good');
+      render(view);
+    } catch (err) {
+      toast(err.message || t('error.locationUnavailable'), 'bad');
+    }
+  });
+
+  view.querySelector('#editArea').addEventListener('click', async () => {
+    const result = await modal({ title: t('rider.areaPrompt'), body: `<input class="input" name="area" value="${esc(area)}">`, confirmText: t('app.save') });
+    if (result?.area) {
+      area = result.area;
+      await saveSettings({ riderArea: area });
+      render(view);
+    }
+  });
+  view.querySelector('#editRadius').addEventListener('click', async () => {
+    const result = await modal({ title: t('rider.radiusPrompt'), body: `<input class="input" name="radius" type="number" min="1" max="50" value="${radius}">`, confirmText: t('app.save') });
+    if (result?.radius) {
+      radius = Math.max(1, Math.min(50, Number(result.radius) || 10));
+      await saveSettings({ riderRadiusKm: radius });
+      render(view);
+    }
+  });
+  view.querySelector('#editVehicle').addEventListener('click', async () => {
+    const result = await modal({
+      title: t('rider.vehiclePrompt'),
+      body: `<div class="stack-sm">
+        <label class="list-row"><span>${esc(t('rider.motorcycle'))}</span><input type="radio" name="vehicle" value="motorcycle" class="right" ${vehicle === 'motorcycle' ? 'checked' : ''}></label>
+        <label class="list-row"><span>${esc(t('ride.cng'))}</span><input type="radio" name="vehicle" value="cng" class="right" ${vehicle === 'cng' ? 'checked' : ''}></label>
+        <label class="list-row"><span>${esc(t('ride.car'))}</span><input type="radio" name="vehicle" value="car" class="right" ${vehicle === 'car' ? 'checked' : ''}></label>
+      </div>`,
+      confirmText: t('app.save')
     });
-    requestHost.querySelectorAll('[data-decline]').forEach((button) => {
-      button.addEventListener('click', () => respond(button.dataset.decline, false));
-    });
+    if (result?.vehicle) {
+      vehicle = result.vehicle;
+      await saveSettings({ riderVehicle: vehicle });
+      render(view);
+    }
+  });
+
+  async function updateAvailability() {
+    if (!configured || !signedIn) return;
+    try {
+      const pos = await locate({ center: false });
+      await api.riderAvailability({ online, lat: pos.lat, lon: pos.lon, area, radiusKm: radius, vehicle });
+    } catch {
+      /* silent: the dashboard shows connection state */
+    }
   }
 
   async function loadDashboard() {
-    if (!session) return;
-    try {
-      const response = await api.riderDashboard();
-      dashboard = response;
-      view.querySelector('#earnings').textContent = dashboard.todayEarningsBdt != null ? fareText(dashboard.todayEarningsBdt) : 'তথ্য নেই';
-      view.querySelector('#ridesCount').textContent = dashboard.ridesToday != null ? `${bn(dashboard.ridesToday)}টি` : 'তথ্য নেই';
-      requests = dashboard.requests || [];
-      online = !!dashboard.available;
-      paintOnline();
-      paintRequests();
-    } catch {
-      dashboard = null;
-    }
-  }
-
-  async function respond(id, accept) {
-    try {
-      await api.riderRespond(id, accept ? 'accept' : 'decline');
-      toast(accept ? 'রিকোয়েস্ট গ্রহণ করেছেন' : 'রিকোয়েস্ট বাতিল হয়েছে', accept ? 'good' : '');
-      requests = requests.filter((r) => r.id !== id);
-      paintRequests();
-      loadDashboard();
-    } catch (err) {
-      toast(err.message, 'bad');
-    }
-  }
-
-  onlineBtn.addEventListener('click', async () => {
-    if (busy) return;
-    if (!session) {
-      toast('Rider Mode চালু করতে সাইন ইন করুন', 'bad');
-      navigate('auth');
+    const host = view.querySelector('#requests');
+    if (!host) return;
+    if (!configured || !signedIn) {
+      host.innerHTML = emptyState(t('rider.configure'), '', 'route');
       return;
     }
-    if (!live.configured) {
-      toast('Live সার্ভার কনফিগার করা হয়নি (VITE_LIVE_API_BASE)', 'bad');
+    try {
+      const data = await api.riderDashboard();
+      const dashboard = data?.rider || data || {};
+      const earnings = view.querySelector('#earnings');
+      const rides = view.querySelector('#rides');
+      if (earnings) earnings.textContent = dashboard.todayEarnings != null ? `৳${dashboard.todayEarnings}` : '—';
+      if (rides) rides.textContent = dashboard.todayRides != null ? String(dashboard.todayRides) : '—';
+      const requests = dashboard.requests || dashboard.openRequests || [];
+      if (!requests.length) {
+        host.innerHTML = emptyState(t('rider.noRequests'), '', 'clock');
+        return;
+      }
+      host.innerHTML = `<div class="stack">${requests.map((request) => `<div class="request-card" data-request="${esc(request.id)}">
+        <div class="between"><strong>${esc(request.pickup?.name || t('ride.pickup'))} → ${esc(request.destination?.name || t('ride.dest'))}</strong><span class="tag">${esc(request.vehicle || vehicle)}</span></div>
+        <div class="request-actions">
+          <button type="button" class="btn btn-secondary btn-sm" data-decline="${esc(request.id)}">${esc(t('rider.decline'))}</button>
+          <button type="button" class="btn btn-primary btn-sm" data-accept="${esc(request.id)}">${esc(t('rider.accept'))}</button>
+        </div>
+      </div>`).join('')}</div>`;
+      host.querySelectorAll('[data-accept],[data-decline]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          const id = button.dataset.accept || button.dataset.decline;
+          const action = button.dataset.accept ? 'accept' : 'decline';
+          button.disabled = true;
+          try {
+            await api.riderRespond(id, action);
+            toast(t(action === 'accept' ? 'rider.accepted' : 'rider.declined'), 'good');
+            await loadDashboard();
+          } catch (err) {
+            button.disabled = false;
+            toast(err.message, 'bad');
+          }
+        });
+      });
+    } catch (err) {
+      host.innerHTML = notice(esc(err.message || t('error.network')), 'warn');
+    }
+  }
+
+  await loadDashboard();
+  pollTimer = setInterval(() => {
+    if (getState().page !== 'rider') {
+      stopPolling();
       return;
     }
-    busy = true;
-    try {
-      if (!online) {
-        let position = lastPosition();
-        if (!position) position = await locate({ center: false });
-        const consent = await modal({
-          title: 'লোকেশন শেয়ার',
-          body: '<p>অনলাইন থাকলে আপনার GPS অবস্থান রাইড ম্যাচিংয়ের জন্য সার্ভারে যাবে। বন্ধ করলে যাওয়া বন্ধ হবে।</p>',
-          confirmText: 'চালু করুন'
-        });
-        if (!consent) return;
-        await live.presence({ online: true, lat: position.lat, lon: position.lon });
-        await saveSettings({ shareLocation: true });
-        online = true;
-      } else {
-        await live.presence({ online: false });
-        await saveSettings({ shareLocation: false });
-        online = false;
-      }
-      paintOnline();
-      loadDashboard();
-    } catch (err) {
-      toast(err.message, 'bad');
-    } finally {
-      busy = false;
-    }
-  });
-
-  view.querySelectorAll('[data-edit]').forEach((button) => {
-    button.addEventListener('click', async () => {
-      const kind = button.dataset.edit;
-      if (kind === 'area') {
-        const result = await modal({
-          title: 'সার্ভিস এলাকা',
-          body: `<label class="field" data-modal-form><span>এলাকা</span><input class="input" name="area" value="${esc(settings.riderArea)}"></label>`,
-          confirmText: 'সংরক্ষণ'
-        });
-        if (!result) return;
-        await saveSettings({ riderArea: result.area || settings.riderArea });
-      } else if (kind === 'radius') {
-        const result = await modal({
-          title: 'সার্ভিস রেডিয়াস (কি.মি.)',
-          body: `<label class="field" data-modal-form><span>রেডিয়াস</span><input class="input" name="radius" type="number" min="1" max="60" value="${settings.riderRadiusKm}"></label>`,
-          confirmText: 'সংরক্ষণ'
-        });
-        if (!result) return;
-        const radius = Math.max(1, Math.min(60, Number(result.radius) || 10));
-        await saveSettings({ riderRadiusKm: radius });
-      } else {
-        const result = await modal({
-          title: 'বাহন',
-          body: `<label class="field" data-modal-form><span>বাহন</span>
-            <select class="select" name="vehicle">
-              <option value="motorcycle" ${settings.riderVehicle === 'motorcycle' ? 'selected' : ''}>মোটরসাইকেল</option>
-              <option value="cng" ${settings.riderVehicle === 'cng' ? 'selected' : ''}>CNG</option>
-              <option value="car" ${settings.riderVehicle === 'car' ? 'selected' : ''}>কার</option>
-            </select></label>`,
-          confirmText: 'সংরক্ষণ'
-        });
-        if (!result) return;
-        await saveSettings({ riderVehicle: result.vehicle });
-      }
-      render(view);
-    });
-  });
-
-  view.querySelector('#backBtn').addEventListener('click', () => goBack('profile'));
-
-  if (!session) {
-    noticeHost.innerHTML = notice('Rider Mode-এ ড্রাইভার হিসেবে যোগ দিতে সাইন ইন করুন।', 'warn');
-  } else if (!live.configured || !api.configured) {
-    noticeHost.innerHTML = notice('Rider Mode চালু করতে VITE_TRANSIT_API_BASE ও VITE_LIVE_API_BASE কনফিগার করুন।', 'warn');
-  }
-
-  paintOnline();
-  loadDashboard();
-  if (session && api.configured) {
-    poll = setInterval(loadDashboard, 8000);
-  }
+    loadDashboard();
+  }, 30000);
 }

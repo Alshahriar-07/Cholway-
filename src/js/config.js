@@ -9,9 +9,9 @@ const trim = (value) => String(value || '').trim().replace(/\/$/, '');
 
 export const CONFIG = {
   /** Backend API base, e.g. https://api.example.com/api/v1 */
-  apiBaseUrl: trim(env.VITE_API_BASE_URL || env.VITE_TRANSIT_API_BASE),
+  apiBaseUrl: trim(env.VITE_API_BASE_URL),
   /** Realtime/live service base (Cloudflare Worker). */
-  liveBaseUrl: trim(env.VITE_LIVE_API_BASE_URL || env.VITE_LIVE_API_BASE),
+  liveBaseUrl: trim(env.VITE_LIVE_API_BASE_URL),
   /** Supabase project URL and public anon key. */
   supabaseUrl: trim(env.VITE_SUPABASE_URL),
   supabaseAnonKey: String(env.VITE_SUPABASE_ANON_KEY || '').trim(),
@@ -22,6 +22,8 @@ export const CONFIG = {
   mapAttribution: String(env.VITE_MAP_ATTRIBUTION || '').trim(),
   /** Optional JSON tariff for ride estimates. Empty = fare on request. */
   rideTariffJson: String(env.VITE_RIDE_TARIFF_JSON || '').trim(),
+  /** Public production URL, e.g. https://app.example.com. Used for share metadata. */
+  appUrl: trim(env.VITE_APP_URL),
   /** App version label, set at build time if wanted. */
   version: String(env.VITE_APP_VERSION || '1.0.0')
 };

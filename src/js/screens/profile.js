@@ -1,4 +1,4 @@
-import { getState } from '../state.js';
+import { getState, setState } from '../state.js';
 import { navigate } from '../router.js';
 import { loadProfile, signOut } from '../auth.js';
 import { getSettings, saveSettings, savedPlaces, all } from '../storage.js';
@@ -85,7 +85,7 @@ export async function render(view) {
   view.querySelectorAll('[data-place]').forEach((button) => {
     button.addEventListener('click', () => {
       const place = { name: button.dataset.place, lat: Number(button.dataset.lat), lon: Number(button.dataset.lon) };
-      setStatePlace(place);
+      setState({ to: place });
       navigate('navigation');
     });
   });
@@ -123,6 +123,3 @@ export async function render(view) {
   });
 }
 
-function setStatePlace(place) {
-  import('../state.js').then(({ setState }) => setState({ to: place }));
-}

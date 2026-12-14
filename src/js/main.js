@@ -14,6 +14,21 @@ import { loadDataset } from './transit.js';
 import { applyI18n, mountIcons } from './ui.js';
 import { t, getLocale, onLocaleChange } from './i18n.js';
 import { showIntro } from './intro.js';
+import { CONFIG } from './config.js';
+
+/** Absolute share metadata, only for a real HTTPS deployment. */
+function syncShareMetadata() {
+  const configured = CONFIG.appUrl;
+  const live = location.protocol === 'https:' && !/(localhost|127\.0\.0\.1)/.test(location.hostname) ? location.origin : '';
+  const base = String(configured || live).replace(/\/$/, '');
+  if (!base) return;
+  const image = `${base}/assets/social-preview.png`;
+  const set = (selector, attribute, value) => document.querySelector(selector)?.setAttribute(attribute, value);
+  set('link[rel="canonical"]', 'href', `${base}/`);
+  set('meta[property="og:url"]', 'content', `${base}/`);
+  set('meta[property="og:image"]', 'content', image);
+  set('meta[name="twitter:image"]', 'content', image);
+}
 
 function setConnection(online) {
   setState({ online });
@@ -75,6 +90,7 @@ async function registerServiceWorker() {
 
 async function boot() {
   document.documentElement.lang = getLocale();
+  syncShareMetadata();
   setConnection(navigator.onLine);
   applyI18n(document);
   mountIcons();

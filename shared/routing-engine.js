@@ -8,7 +8,7 @@
  *
  * Time values are derived from the route record's own distance-normalised
  * duration and are therefore estimates (আনুমানিক). Fare values are the route
- * record's own fare (নমুনা / আনুমানিক until a dataset is verified).
+ * record's own fare (estimated until a dataset is verified).
  */
 
 export const WALK_SPEED_MPS = 1.33; // 4.8 km/h, deterministic assumed walking speed
@@ -398,7 +398,7 @@ function summarise(legs) {
     verified,
     sample,
     lastVerifiedAt,
-    reliability: verified ? 'যাচাইকৃত' : sample ? 'নমুনা' : 'আনুমানিক'
+    reliability: verified ? 'Verified' : 'Estimated'
   };
 }
 

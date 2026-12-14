@@ -8,12 +8,13 @@ Never commit real values. `.env` is ignored by Git. The browser bundle may conta
 | --- | --- | --- | --- |
 | `VITE_SUPABASE_URL` | no | for accounts | Sign-in shows a configuration notice; guest mode works. |
 | `VITE_SUPABASE_ANON_KEY` | no (public key) | for accounts | Same as above. RLS still protects data. |
-| `VITE_TRANSIT_API_BASE` | no | for API features | App is local-only: bundled/cached dataset, local report queue, ride booking disabled. |
-| `VITE_LIVE_API_BASE` | no | for live rider data | Rider Mode presence and ride tracking disabled with a reason. |
-| `VITE_MAP_STYLE_URL` | no | recommended | Map shows the honest fallback background and an offline notice. |
+| `VITE_API_BASE_URL` | no | for API features | App is local-only: bundled/cached dataset, local report queue, ride booking disabled. |
+| `VITE_LIVE_API_BASE_URL` | no | for live rider data | Rider Mode presence and ride tracking disabled with a reason. |
+| `VITE_MAP_STYLE_URL` | no | recommended | Map shows a "map style is not configured" state; the rest of the app still works. |
 | `VITE_MAP_SATELLITE_STYLE_URL` | no | optional | Satellite button reports “provider not configured”. |
 | `VITE_MAP_TERRAIN_URL` | no | optional | 3D mode still tilts the map, without terrain elevation. |
 | `VITE_MAP_ATTRIBUTION` | no | optional | Provider attribution text. |
+| `VITE_RIDE_TARIFF_JSON` | no | optional | Vehicles show "Fare on request" until a tariff is configured. |
 
 Map style URLs must be licensed for your traffic volume, caching and commercial use. Do not point them at scraped tiles.
 
@@ -52,4 +53,4 @@ Set secrets with `npx wrangler secret put NAME`.
 
 ## Configuration check
 
-`GET /health` on the API reports `supabase`, `serviceRole` and `ai` booleans. The app's **Settings → সার্ভিস অবস্থা** section shows the same state from the browser's point of view.
+`GET /health` on the API reports `supabase`, `serviceRole` and `ai` booleans. The app's **Settings → Service status** section shows the same state from the browser's point of view.

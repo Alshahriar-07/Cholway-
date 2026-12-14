@@ -17,9 +17,9 @@
 
 ## Data and honesty rules
 
-- The bundled dataset is sample data and is labelled `নমুনা` everywhere it appears.
+- No transport records ship with the app. The dataset starts empty and every transport screen shows an empty state until verified records are added.
 - Verified records carry `verified: true` and a real `lastVerifiedAt`; the validator rejects verified records without a date.
-- Missing fares/times stay `null` and render `তথ্য নেই`.
+- Missing fares/times stay `null` and render "Information unavailable" or "Fare on request".
 - Routes come only from `shared/routing-engine.js`; AI explains its JSON.
 - No simulated drivers or positions. Live states require real backend records and device GPS.
 
@@ -35,7 +35,7 @@
 
 ## Launch checklist
 
-1. Replace sample transport data with verified records (2–3 real routes are enough for a pilot). Keep `source` and `lastVerifiedAt` accurate.
+1. Add verified transport records (2–3 real routes are enough for a pilot). Keep `source` and `lastVerifiedAt` accurate.
 2. Configure and restrict the map provider; enable satellite only with a licence.
 3. Run `npm run validate:transit`, `npm run check`, `npm run build`.
 4. Deploy Supabase, Render, Worker and Vercel; set all environment variables.
@@ -53,7 +53,6 @@
 - No real drivers, payment or dispatch operators exist yet.
 - Ride matching is a request/accept flow; there is no automatic nearest-driver dispatch.
 - Offline map **tiles** are not downloadable. Offline packages contain transit data only.
-- The English UI is not implemented; the language row says so.
 - 3D navigation shows step guidance without road geometry, because the dataset has none.
 
 ## Backup and recovery
@@ -66,4 +65,4 @@
 
 - Revoke a leaked service-role key in Supabase, redeploy Render/Worker with the new key.
 - If abusive traffic appears, lower `max` values in `server/src/index.js` rate limiter and redeploy.
-- If the dataset is wrong, set `verified: false` on the affected routes immediately; the UI will label them `আনুমানিক`.
+- If the dataset is wrong, set `verified: false` on the affected routes immediately; the UI will label them "Estimated".

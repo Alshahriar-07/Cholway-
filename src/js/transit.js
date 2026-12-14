@@ -152,6 +152,14 @@ export async function searchPlaces(query, { limit = 12, types = null } = {}) {
   return results.sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
+export async function browsePlaces({ types = null, limit = 24 } = {}) {
+  const { data } = await loadDataset();
+  return data.entries
+    .filter((entry) => !types || !types.length || types.includes(entry.type))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, limit);
+}
+
 export function defaultOrigin() {
   const { position } = getState();
   if (position) return { name: t('nav.myLocation'), lat: position.lat, lon: position.lon, type: 'gps' };

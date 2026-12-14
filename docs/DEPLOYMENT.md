@@ -47,7 +47,7 @@ curl https://<worker>/health
 ```
 `configured: true` means the secrets are present.
 
-Browser gets `VITE_LIVE_API_BASE=https://<worker>`.
+Browser gets `VITE_LIVE_API_BASE_URL=https://<worker>`.
 
 ## 4. Vercel frontend
 
@@ -67,13 +67,13 @@ Alternative hosts: Cloudflare Pages or Render static site work with the same bui
    ```bash
    curl -X POST https://<api>/api/v1/ai/explain-route \
      -H "Content-Type: application/json" \
-     -d '{"journey":{"legs":[{"mode":"bus","routeName":"নমুনা বাস B","boardName":"শাহবাগ","exitName":"মিরপুর ১০","fareBdt":55,"minutes":34}],"totalMinutes":34,"totalFare":55,"fareComplete":true,"transfers":0,"walkMeters":0,"sample":true}}'
+     -d '{"journey":{"legs":[{"mode":"bus","routeName":"B","boardName":"Shahbagh","exitName":"Mirpur 10","fareBdt":55,"minutes":34}],"totalMinutes":34,"totalFare":55,"fareComplete":true,"transfers":0,"walkMeters":0}}'
    ```
 Without a key the route screen shows a clear “AI configuration” state, never a fake answer.
 
 ## 6. Map provider
 
-The default style is `https://tiles.openfreemap.org/styles/liberty`. Before launch, confirm its terms cover your traffic or switch to a provider you have a contract with:
+No map style ships by default. Choose a provider whose terms cover your traffic:
 
 - Set `VITE_MAP_STYLE_URL` to the licensed vector style.
 - Set `VITE_MAP_SATELLITE_STYLE_URL` only for a licensed satellite style. Otherwise the satellite button reports it is unavailable — this is intentional.
@@ -95,7 +95,7 @@ The default style is `https://tiles.openfreemap.org/styles/liberty`. Before laun
 
 | Symptom | Cause |
 | --- | --- |
-| “সার্ভার কনফিগার করা হয়নি” | `VITE_TRANSIT_API_BASE` empty or wrong. |
+| "This service is not configured" | `VITE_API_BASE_URL` empty or wrong. |
 | `503 AUTH_NOT_CONFIGURED` | Render lacks Supabase keys. |
 | `403` from the worker | Origin not in `ALLOWED_ORIGIN`. |
 | Satellite reports unavailable | `VITE_MAP_SATELLITE_STYLE_URL` empty. |

@@ -2,7 +2,7 @@
 
 1. **Pilot area and routes** — which district, and which 2–3 routes get verified first?
 2. **Transport dataset** — who verifies fares, timings and sources, and how often?
-3. **Map provider** — is the default OpenFreeMap style acceptable, or is a paid provider required for traffic volume and support?
+3. **Map provider** — which licensed style should be set in `VITE_MAP_STYLE_URL` for production traffic and support?
 4. **Satellite / 3D** — which licensed provider is approved, with what budget? Both stay disabled until then.
 5. **Ride operations** — driver onboarding, identity checks, fare policy, insurance and BRTA/legal review.
 6. **Payments** — none are integrated; which provider and model?

@@ -67,7 +67,7 @@ export function legList(journey) {
 }
 
 export function journeyCard(journey, { expanded = false } = {}) {
-  const modes = (journey.legs || []).map((leg) => modeChip(leg)).join('<span class="mode-sep">›</span>');
+  const modes = (journey.legs || []).map((leg) => modeChip(leg)).join(`<span class="mode-sep" aria-hidden="true">${icon('chevron', '', 12)}</span>`);
   const transferText =
     journey.transfers === 0 ? t('nav.direct') : t(journey.transfers === 1 ? 'nav.transfers' : 'nav.transfersPlural', { n: num(journey.transfers) });
   const walkText = journey.walkMeters > 20 ? distanceText(journey.walkMeters) : t('nav.walkNone');

@@ -79,8 +79,8 @@ export async function render(view) {
       <button type="button" class="nav3d-end" id="endBtn">${esc(t('nav3d.end'))}</button>
     </div>
     <div class="nav3d-steps">
-      <button type="button" id="prevStep">← ${esc(t('nav3d.prev'))}</button>
-      <button type="button" id="nextStep">${esc(t('nav3d.next'))} →</button>
+      <button type="button" id="prevStep">${icon('chevron-left', '', 16)} ${esc(t('nav3d.prev'))}</button>
+      <button type="button" id="nextStep">${esc(t('nav3d.next'))} ${icon('chevron', '', 16)}</button>
     </div>
   </section>`;
 

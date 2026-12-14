@@ -1,83 +1,142 @@
-import { signInWithEmail, verifyEmailCode, signInWithPassword, signOut } from '../auth.js';
+import { navigate } from '../router.js';
+import { getState, setState } from '../state.js';
+import {
+  signInWithEmail,
+  verifyEmailCode,
+  signInWithPassword,
+  signUpWithPassword,
+  getSession,
+  currentUser
+} from '../auth.js';
 import { supabaseConfigured } from '../config.js';
-import { setState } from '../state.js';
-import { goBack, navigate } from '../router.js';
 import { icon, esc, toast, notice } from '../ui.js';
+import { t } from '../i18n.js';
 
 export async function render(view) {
-  view.innerHTML = `<div class="page" aria-label="সাইন ইন">
+  let mode = 'code';
+  let stage = 'identify';
+  let email = '';
+
+  view.innerHTML = `<div class="page" aria-label="${esc(t('auth.title'))}">
     <div class="page-head">
-      <button class="back-btn" id="backBtn" aria-label="ফিরে যান">${icon('back')}</button>
-      <h1>সাইন ইন</h1>
+      <button type="button" class="back-btn" id="back" aria-label="${esc(t('app.back'))}">${icon('back')}</button>
+      <h1 class="page-title">${esc(t('auth.title'))}</h1>
     </div>
-    ${supabaseConfigured ? '' : notice('Supabase কনফিগার করা হয়নি। VITE_SUPABASE_URL ও VITE_SUPABASE_ANON_KEY সেট করলে সাইন ইন চালু হবে। গেস্ট মোডেও অ্যাপের সব লোকাল ফিচার কাজ করে।', 'warn')}
 
-    <div class="form-panel mt">
-      <label class="field"><span>ইমেইল</span>
-        <input class="input" id="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com">
+    ${!supabaseConfigured ? notice(esc(t('auth.notConfigured')), 'warn', 'lock') : ''}
+
+    <div class="panel mt">
+      <label class="field">
+        <span>${esc(t('auth.email'))}</span>
+        <input class="input" id="email" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com">
       </label>
-      <button class="primary-btn" id="sendCode" ${supabaseConfigured ? '' : 'disabled'}>ইমেইল কোড পাঠান</button>
-      <div id="codeBox" hidden>
-        <label class="field mt-sm"><span>ইমেইলে আসা কোড</span>
-          <input class="input" id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="৬ ডিজিট"></label>
-        <button class="secondary-btn mt-sm" id="verify">কোড যাচাই করুন</button>
+
+      <div id="codeBlock" class="field hidden">
+        <span>${esc(t('auth.code'))}</span>
+        <input class="input" id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8">
       </div>
-      <div class="divider"></div>
-      <details>
-        <summary class="muted tiny" style="min-height:44px;display:flex;align-items:center">পাসওয়ার্ড দিয়ে সাইন ইন</summary>
-        <div class="stack-sm mt-sm">
-          <label class="field"><span>পাসওয়ার্ড</span>
-            <input class="input" id="password" type="password" autocomplete="current-password"></label>
-          <button class="secondary-btn" id="passwordSignIn" ${supabaseConfigured ? '' : 'disabled'}>পাসওয়ার্ড দিয়ে সাইন ইন</button>
-        </div>
-      </details>
+
+      <div id="passwordBlock" class="field hidden">
+        <span>${esc(t('auth.password'))}</span>
+        <input class="input" id="password" type="password" autocomplete="current-password">
+      </div>
+
+      <button type="button" class="btn btn-primary btn-block" id="primaryBtn">${esc(t('auth.sendCode'))}</button>
+      <button type="button" class="text-btn" id="switchMode">${esc(t('auth.passwordHint'))}</button>
     </div>
 
-    <button class="text-btn mt" id="guest">গেস্ট হিসেবে চালিয়ে যান</button>
-    <p class="hint-line">সাইন ইন করলে রিপোর্ট, ভোট ও সংরক্ষিত স্থান সার্ভারে সংরক্ষিত হয়।</p>
+    <p class="hint-line">${esc(t('auth.hint'))}</p>
+    <button type="button" class="btn btn-secondary btn-block mt" id="guest">${esc(t('auth.guest'))}</button>
   </div>`;
 
-  view.querySelector('#backBtn').addEventListener('click', () => goBack('home'));
+  const emailInput = view.querySelector('#email');
+  const primary = view.querySelector('#primaryBtn');
+  const codeBlock = view.querySelector('#codeBlock');
+  const passwordBlock = view.querySelector('#passwordBlock');
+  const switchButton = view.querySelector('#switchMode');
+
+  view.querySelector('#back').addEventListener('click', () => navigate('profile'));
   view.querySelector('#guest').addEventListener('click', () => navigate('home'));
-  view.querySelector('#sendCode').addEventListener('click', async () => {
-    const email = view.querySelector('#email').value.trim();
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-      toast('সঠিক ইমেইল দিন', 'bad');
+
+  function paint() {
+    if (mode === 'code') {
+      codeBlock.classList.toggle('hidden', stage !== 'code');
+      passwordBlock.classList.add('hidden');
+      primary.textContent = stage === 'code' ? t('auth.verify') : t('auth.sendCode');
+      switchButton.textContent = t('auth.passwordHint');
+    } else {
+      codeBlock.classList.add('hidden');
+      passwordBlock.classList.remove('hidden');
+      primary.textContent = stage === 'signup' ? t('auth.verify') : t('auth.passwordSignIn');
+      switchButton.textContent = t('auth.passwordHint');
+    }
+    primary.disabled = !supabaseConfigured;
+    if (!supabaseConfigured) primary.setAttribute('aria-disabled', 'true');
+  }
+
+  switchButton.addEventListener('click', async () => {
+    if (mode === 'code') {
+      mode = 'password';
+      stage = 'password';
+    } else {
+      mode = 'code';
+      stage = 'identify';
+    }
+    paint();
+  });
+
+  primary.addEventListener('click', async () => {
+    const value = emailInput.value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+      toast(t('auth.invalidEmail'), 'bad');
       return;
     }
+    primary.disabled = true;
     try {
-      await signInWithEmail(email);
-      view.querySelector('#codeBox').hidden = false;
-      view.querySelector('#code').focus();
-      toast('ইমেইলে কোড পাঠানো হয়েছে', 'good');
+      if (mode === 'code') {
+        if (stage === 'identify') {
+          await signInWithEmail(value);
+          email = value;
+          stage = 'code';
+          toast(t('auth.codeSent'), 'good');
+          paint();
+          view.querySelector('#code')?.focus();
+        } else {
+          const code = view.querySelector('#code').value.trim();
+          if (!code) throw new Error(t('auth.codeRequired'));
+          await verifyEmailCode(email, code);
+          toast(t('auth.success'), 'good');
+          await finish();
+        }
+      } else {
+        const password = view.querySelector('#password').value;
+        if (password.length < 6) throw new Error(t('auth.passwordNeeded'));
+        try {
+          await signInWithPassword(value, password);
+        } catch (err) {
+          if (String(err.message || '').toLowerCase().includes('invalid')) {
+            await signUpWithPassword(value, password);
+            toast(t('auth.codeSent'), 'good');
+          } else {
+            throw err;
+          }
+        }
+        toast(t('auth.success'), 'good');
+        await finish();
+      }
     } catch (err) {
-      toast(err.message, 'bad');
+      toast(err.message || t('auth.failed'), 'bad');
+    } finally {
+      primary.disabled = false;
     }
   });
-  view.querySelector('#verify').addEventListener('click', async () => {
-    const email = view.querySelector('#email').value.trim();
-    const token = view.querySelector('#code').value.trim();
-    if (!token) return toast('কোড দিন', 'bad');
-    try {
-      const session = await verifyEmailCode(email, token);
-      setState({ user: session?.user || null });
-      toast('সাইন ইন সফল', 'good');
-      navigate('profile');
-    } catch (err) {
-      toast(err.message, 'bad');
-    }
-  });
-  view.querySelector('#passwordSignIn').addEventListener('click', async () => {
-    const email = view.querySelector('#email').value.trim();
-    const password = view.querySelector('#password').value;
-    if (!email || password.length < 6) return toast('ইমেইল ও ৬+ অক্ষরের পাসওয়ার্ড দিন', 'bad');
-    try {
-      const session = await signInWithPassword(email, password);
-      setState({ user: session?.user || null });
-      toast('সাইন ইন সফল', 'good');
-      navigate('profile');
-    } catch (err) {
-      toast(err.message, 'bad');
-    }
-  });
+
+  async function finish() {
+    const session = await getSession();
+    const user = session ? await currentUser() : null;
+    setState({ user });
+    navigate('profile', {}, { replace: true });
+  }
+
+  paint();
 }

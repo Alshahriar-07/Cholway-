@@ -39,6 +39,7 @@ const TITLE_KEYS = {
 const CHROME_HIDDEN = new Set(['nav3d']);
 let params = {};
 let mounting = false;
+let screenCleanup = null;
 
 export function pageFromHash() {
   const raw = (location.hash || '#/home').replace(/^#\/?/, '');
@@ -75,6 +76,15 @@ export async function mount(page, screenParams = {}) {
     return;
   }
 
+  if (typeof screenCleanup === 'function') {
+    try {
+      screenCleanup();
+    } catch {
+      /* a screen cleanup must never block navigation */
+    }
+  }
+  screenCleanup = null;
+
   document.body.dataset.page = page;
   view.className = 'view';
   view.dataset.page = page;
@@ -101,7 +111,8 @@ export async function mount(page, screenParams = {}) {
   try {
     const module = await SCREENS[page]();
     const render = module.render || module.default;
-    await render(view, screenParams);
+    const cleanup = await render(view, screenParams);
+    if (typeof cleanup === 'function') screenCleanup = cleanup;
     applyI18n(view);
     view.classList.add('screen-enter');
   } catch (err) {

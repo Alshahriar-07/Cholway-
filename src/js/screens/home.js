@@ -1,17 +1,19 @@
 import { getState, setState } from '../state.js';
 import { navigate } from '../router.js';
-import { showMap, initMap, setMode, resetNorth, zoomIn, zoomOut, locate, clearMarkers, showStops, showIncidents, showUserPosition, lastPosition, getMode, onMapStatus } from '../map.js';
+import { showMap, initMap, setMode, resetNorth, zoomIn, zoomOut, locate, clearMarkers, showStops, showIncidents, showUserPosition, lastPosition, getMode } from '../map.js';
 import { loadDataset, datasetInfo, allStops, serviceAlerts } from '../transit.js';
-import { permissionState, GEO, getPosition, permissionHelp, accuracyText, supported } from '../location.js';
+import { permissionState, onPermissionChange, insecureOrigin, GEO, permissionHelp, accuracyText, supported } from '../location.js';
 import { savedPlaces, recents, addRecent } from '../storage.js';
 import { fetchReports } from '../community.js';
 import { mapModeSwitch, mapTools, alertStrip, datasetNotice } from '../components.js';
 import { icon, esc, toast, modal, notice, emptyState } from '../ui.js';
+import { createSheet } from '../sheet.js';
 import { t } from '../i18n.js';
 
 let layers = { incidents: true, stops: true };
 let incidentsCache = [];
 let permission = GEO.PROMPT;
+let sheetController = null;
 
 function nearestPlace(position) {
   if (!position) return null;
@@ -25,8 +27,30 @@ function nearestPlace(position) {
   return best && best.distance < 600 ? best.stop : null;
 }
 
+/** One short line that says what the location state is right now. */
+function locationLine(position) {
+  if (position) {
+    const accuracy = accuracyText(position.accuracy);
+    return accuracy ? `${t('home.locationOn')} · ${accuracy}` : t('home.locationOn');
+  }
+  if (permission === GEO.INSECURE) return t('home.insecureTitle');
+  if (permission === GEO.DENIED) return t('home.locationDeniedTitle');
+  if (permission === GEO.UNSUPPORTED) return t('error.locationUnsupported');
+  if (permission === GEO.GRANTED) return t('home.locating');
+  return t('home.locationOff');
+}
+
 function locationCard() {
   if (permission === GEO.GRANTED) return '';
+  if (permission === GEO.INSECURE) {
+    return `<div class="loc-card">
+      <div class="loc-head">${icon('lock')}<span>${esc(t('home.insecureTitle'))}</span></div>
+      <p>${esc(t('home.insecureBody'))}</p>
+      <div class="loc-actions">
+        <button type="button" class="btn btn-secondary btn-sm" data-loc-help>${esc(t('home.locationHelp'))}</button>
+      </div>
+    </div>`;
+  }
   if (permission === GEO.DENIED) {
     return `<div class="loc-card">
       <div class="loc-head">${icon('lock')}<span>${esc(t('home.locationDeniedTitle'))}</span></div>
@@ -39,27 +63,25 @@ function locationCard() {
   if (!supported()) {
     return `<div class="loc-card"><div class="loc-head">${icon('info')}<span>${esc(t('error.locationUnsupported'))}</span></div></div>`;
   }
-  return `<div class="loc-card">
-    <div class="loc-head">${icon('locate')}<span>${esc(t('home.locationCardTitle'))}</span></div>
-    <p>${esc(t('home.locationCardBody'))}</p>
-    <div class="loc-actions">
-      <button type="button" class="btn btn-primary btn-sm" data-loc-enable>${esc(t('home.enableLocation'))}</button>
+  return `<div class="loc-card loc-card--inline">
+    <div class="grow">
+      <div class="loc-head">${icon('locate')}<span>${esc(t('home.locationCardTitle'))}</span></div>
+      <p>${esc(t('home.locationCardBody'))}</p>
     </div>
+    <button type="button" class="btn btn-primary btn-sm" data-loc-enable>${esc(t('home.enableLocation'))}</button>
   </div>`;
 }
 
-function sheetHtml(saved, recent, position) {
+function placeTitle(position) {
   const place = nearestPlace(position);
-  const title = place?.name || (position ? t('home.currentLocation') : t('home.defaultArea'));
-  let subtitle = t('home.locationOff');
-  if (position) {
-    const accuracy = accuracyText(position.accuracy);
-    subtitle = accuracy ? `${t('home.locationOn')} · ${accuracy}` : t('home.locationOn');
-  } else if (permission === GEO.DENIED) subtitle = t('home.locationDeniedTitle');
-  else if (permission === GEO.GRANTED) subtitle = t('home.locating');
+  if (place?.name) return place.name;
+  if (position) return t('home.currentLocation');
+  return t('home.defaultArea');
+}
 
-  const savedRows = [...saved, ...recent.filter((r) => !saved.some((s) => s.name === r.name))]
-    .slice(0, 2)
+function savedRows(saved, recent) {
+  return [...saved, ...recent.filter((r) => !saved.some((s) => s.name === r.name))]
+    .slice(0, 4)
     .map(
       (item) => `<button type="button" class="list-row" data-place="${esc(item.name)}" data-lat="${item.lat}" data-lon="${item.lon}">
         ${icon(item.label === 'home' ? 'home' : item.label === 'office' ? 'flag' : 'clock')}
@@ -68,23 +90,35 @@ function sheetHtml(saved, recent, position) {
       </button>`
     )
     .join('');
+}
 
+/** The always-visible part of the sheet: title, status, quick actions. */
+function gripHtml(position) {
   return `
-    <div class="sheet-handle" aria-hidden="true"></div>
+    <span class="sheet-handle" aria-hidden="true"></span>
     <div class="sheet-head">
-      <div>
-        <div class="place-title">${esc(title)}</div>
-        <div class="place-sub">${esc(subtitle)}</div>
+      <div class="grow">
+        <div class="place-title" id="sheetTitle">${esc(placeTitle(position))}</div>
+        <div class="place-sub" id="sheetSub">${esc(locationLine(position))}</div>
       </div>
+      <span class="sheet-chev" aria-hidden="true">${icon('chevron-down', '', 18)}</span>
     </div>
-    ${locationCard()}
-    <div class="chip-row mt-sm">
+    <div class="chip-row sheet-quick">
       <button type="button" class="chip" data-quick="stop">${icon('bus')} ${esc(t('home.quickStop'))}</button>
-      <button type="button" class="chip" data-quick="hospital">${icon('plus')} ${esc(t('home.quickHospital'))}</button>
+      <button type="button" class="chip" data-quick="hospital">${icon('hospital')} ${esc(t('home.quickHospital'))}</button>
       <button type="button" class="chip" data-quick="market">${icon('flag')} ${esc(t('home.quickMarket'))}</button>
-    </div>
-    ${savedRows ? `<div class="section-title"><span>${esc(t('home.savedRecent'))}</span><button type="button" class="text-btn tiny" data-goto="saved">${esc(t('app.seeAll'))}</button></div><div class="list">${savedRows}</div>` : `<p class="hint-line">${esc(t('home.savedEmpty'))}</p>`}
-    ${datasetNotice(datasetInfo())}
+    </div>`;
+}
+
+/** The scrollable part, shown when the sheet is expanded. */
+function bodyHtml(saved, recent, position) {
+  const rows = savedRows(saved, recent);
+  return `
+    ${locationCard()}
+    ${rows
+      ? `<div class="section-title"><span>${esc(t('home.savedRecent'))}</span><button type="button" class="text-btn tiny" data-goto="saved">${esc(t('app.seeAll'))}</button></div><div class="list">${rows}</div>`
+      : `<div class="section-title"><span>${esc(t('home.savedRecent'))}</span></div><p class="hint-line">${esc(t('home.savedEmpty'))}</p>`}
+    <div class="mt-sm">${datasetNotice(datasetInfo())}</div>
     <button type="button" class="btn btn-primary btn-block mt" id="homeFind">${esc(t('home.findRoute'))}</button>`;
 }
 
@@ -107,14 +141,7 @@ export async function render(view) {
   view.classList.add('map-on');
   showMap();
   initMap();
-
-  onMapStatus((status, detail) => {
-    const el = document.getElementById('mapStatus');
-    if (!el) return;
-    if (status === 'fallback') el.textContent = detail || t('home.mapOffline');
-    else if (status === 'unconfigured') el.textContent = t('home.mapMissing');
-    else el.textContent = getState().online ? t('data.mapProvider') : t('app.offline');
-  });
+  sheetController?.destroy();
 
   await loadDataset();
   let position = lastPosition();
@@ -126,33 +153,60 @@ export async function render(view) {
   incidentsCache = reportResult.rows || [];
   permission = await permissionState();
 
-  if (permission === GEO.GRANTED && !position) {
-    getPosition({ timeout: 9000 })
-      .then((pos) => {
-        position = pos;
-        setState({ position: pos });
-        showUserPosition(pos, { center: true });
-        const sheet = document.querySelector('#homeSheet');
-        if (sheet) {
-          sheet.innerHTML = sheetHtml(saved, recent, pos);
-          bindSheet(sheet, view, saved, recent);
-        }
-        paintLayers(incidentsCache, pos);
-      })
-      .catch(() => {});
-  }
-
   const alert = serviceAlerts()[0];
   view.innerHTML = `<section class="map-screen" aria-label="${esc(t('tab.home'))}">
     ${mapModeSwitch(getMode())}
     ${alert ? alertStrip(alert.title) : alertStrip('')}
     ${mapTools()}
-    <div class="map-status" id="mapStatus">${esc(getState().online ? t('data.mapProvider') : t('app.offline'))}</div>
-    <div class="sheet" id="homeSheet">${sheetHtml(saved, recent, position)}</div>
+    <div class="sheet sheet--home" id="homeSheet" role="region" aria-label="${esc(t('home.sheetLabel'))}">
+      <div class="sheet-grip" data-sheet-grip role="button" tabindex="0" aria-expanded="false" aria-controls="sheetBody" aria-label="${esc(t('home.sheetExpand'))}">
+        ${gripHtml(position)}
+      </div>
+      <div class="sheet-body" data-sheet-body id="sheetBody">
+        ${bodyHtml(saved, recent, position)}
+      </div>
+    </div>
   </section>`;
 
+  const sheet = view.querySelector('#homeSheet');
+  const body = view.querySelector('#sheetBody');
+  const grip = view.querySelector('[data-sheet-grip]');
+
+  sheetController = createSheet(sheet, {
+    initial: 'collapsed',
+    onChange: (state) => {
+      grip?.setAttribute('aria-label', state === 'collapsed' ? t('home.sheetExpand') : t('home.sheetCollapse'));
+    }
+  });
+
+  function paintSheet(nextPosition) {
+    const title = view.querySelector('#sheetTitle');
+    const sub = view.querySelector('#sheetSub');
+    if (title) title.textContent = placeTitle(nextPosition);
+    if (sub) sub.textContent = locationLine(nextPosition);
+    if (body) body.innerHTML = bodyHtml(saved, recent, nextPosition);
+    sheetController?.refresh();
+  }
+
   paintLayers(incidentsCache, position);
-  bindSheet(view.querySelector('#homeSheet'), view, saved, recent);
+
+  if (permission === GEO.GRANTED && !position) {
+    locate({ center: true })
+      .then((pos) => {
+        position = pos;
+        setState({ position: pos });
+        showUserPosition(pos, { center: true });
+        paintSheet(pos);
+        paintLayers(incidentsCache, pos);
+      })
+      .catch(() => {});
+  }
+
+  const stopPermissionWatch = onPermissionChange(async (next) => {
+    if (next === permission) return;
+    permission = next;
+    paintSheet(lastPosition());
+  });
 
   view.querySelectorAll('[data-mode]').forEach((button) => {
     button.addEventListener('click', () => {
@@ -165,28 +219,26 @@ export async function render(view) {
     });
   });
 
-  const rerenderSheet = async (pos) => {
-    const [savedNow, recentNow] = await Promise.all([savedPlaces(), recents()]);
-    const sheet = view.querySelector('#homeSheet');
-    if (!sheet) return;
-    sheet.innerHTML = sheetHtml(savedNow, recentNow, pos);
-    bindSheet(sheet, view, savedNow, recentNow);
-  };
-
   async function enableLocation(button) {
+    if (insecureOrigin()) {
+      modal({ title: t('home.insecureTitle'), body: `<p>${esc(t('home.insecureHelp'))}</p>`, confirmText: t('app.done'), cancelText: '' });
+      return;
+    }
     if (button) button.disabled = true;
     try {
       const pos = await locate({ center: true });
       permission = GEO.GRANTED;
       setState({ position: pos });
       showUserPosition(pos, { center: true });
-      await rerenderSheet(pos);
+      paintSheet(pos);
       paintLayers(incidentsCache, pos);
       toast(t('home.locationGranted'), 'good');
     } catch (err) {
-      permission = err.code === GEO.DENIED ? GEO.DENIED : GEO.UNAVAILABLE;
-      await rerenderSheet(lastPosition());
+      permission = err.code === GEO.DENIED ? GEO.DENIED : err.code === GEO.INSECURE ? GEO.INSECURE : GEO.UNAVAILABLE;
+      paintSheet(lastPosition());
       toast(err.message || t('error.locationUnavailable'), 'bad');
+    } finally {
+      if (button) button.disabled = false;
     }
   }
 
@@ -208,32 +260,39 @@ export async function render(view) {
     paintLayers(incidentsCache, lastPosition());
   });
 
-  view.querySelector('#homeSheet')?.addEventListener('click', (event) => {
-    if (event.target.closest('[data-loc-enable]')) {
-      enableLocation(event.target.closest('[data-loc-enable]'));
-    }
-    if (event.target.closest('[data-loc-help]')) {
-      modal({ title: t('home.locationDeniedTitle'), body: `<p>${esc(permissionHelp())}</p>`, confirmText: t('app.done'), cancelText: '' });
-    }
-  });
-
-  function bindSheet(sheet, root, savedNow, recentNow) {
-    if (!sheet) return;
-    sheet.querySelector('#homeFind')?.addEventListener('click', () => navigate('navigation'));
-    sheet.querySelector('[data-goto="saved"]')?.addEventListener('click', () => navigate('saved'));
-    sheet.querySelectorAll('[data-place]').forEach((button) => {
-      button.addEventListener('click', () => {
-        const place = { name: button.dataset.place, lat: Number(button.dataset.lat), lon: Number(button.dataset.lon) };
+  function bindSheetContent() {
+    // Delegated once on the sheet so re-rendered content keeps working.
+    sheet?.addEventListener('click', (event) => {
+      if (event.target.closest('[data-loc-enable]')) {
+        enableLocation(event.target.closest('[data-loc-enable]'));
+      }
+      if (event.target.closest('[data-loc-help]')) {
+        modal({ title: t('home.locationDeniedTitle'), body: `<p>${esc(permissionHelp())}</p>`, confirmText: t('app.done'), cancelText: '' });
+      }
+      if (event.target.closest('#homeFind')) navigate('navigation');
+      if (event.target.closest('[data-goto="saved"]')) navigate('saved');
+      const placeButton = event.target.closest('[data-place]');
+      if (placeButton) {
+        const place = { name: placeButton.dataset.place, lat: Number(placeButton.dataset.lat), lon: Number(placeButton.dataset.lon) };
         addRecent(place);
         setState({ to: place });
         navigate('navigation');
-      });
-    });
-    sheet.querySelectorAll('[data-quick]').forEach((button) => {
-      const map = { stop: ['stop'], hospital: ['hospital'], market: ['market'] };
-      navigate('search', { target: 'to', types: map[button.dataset.quick] || null });
+      }
+      const quick = event.target.closest('[data-quick]');
+      if (quick) {
+        const types = { stop: ['stop'], hospital: ['hospital'], market: ['market'] }[quick.dataset.quick] || null;
+        navigate('search', { target: 'to', types });
+      }
     });
   }
+
+  bindSheetContent();
+
+  return () => {
+    sheetController?.destroy();
+    sheetController = null;
+    stopPermissionWatch();
+  };
 }
 
 export { emptyState, notice };
