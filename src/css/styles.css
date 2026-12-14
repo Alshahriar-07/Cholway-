@@ -76,7 +76,6 @@ a { color: inherit; }
   gap: 8px;
   background: rgba(247, 247, 245, 0.9);
   backdrop-filter: blur(20px) saturate(150%);
-  border-bottom: 1px solid rgba(229, 229, 225, 0.8);
 }
 .brand-btn { display: flex; align-items: center; gap: 2px; min-width: 44px; min-height: 44px; padding: 4px 2px; border-radius: var(--r-md); }
 .brand-img { width: 34px; height: 34px; border-radius: 10px; object-fit: cover; background: var(--ink); }
@@ -861,6 +860,10 @@ input[type="checkbox"].switch { width: 22px; height: 22px; accent-color: var(--a
   .alert-strip { display: none; }
   .sheet-grip { padding-bottom: 8px; }
   .sheet-quick .chip { min-height: 40px; }
+}
+/* Landscape phones: keep a usable strip of map above the sheet. */
+@media (max-height: 480px) {
+  .sheet-quick { display: none; }
 }
 @media (max-width: 380px) {
   .sheet-grip { padding-inline: 14px; }

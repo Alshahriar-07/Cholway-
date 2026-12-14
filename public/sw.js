@@ -1,4 +1,4 @@
-const VERSION = 'v2';
+const VERSION = 'v3';
 const SHELL_CACHE = `cholway-shell-${VERSION}`;
 const DATA_CACHE = `cholway-data-${VERSION}`;
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/data/transit.json', '/assets/icon.png'];

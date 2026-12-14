@@ -94,7 +94,8 @@ export function createSheet(sheet, { initial = 'collapsed', onChange } = {}) {
 
   function onPointerDown(event) {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    if (event.target.closest('input, textarea, select')) return;
+    // Buttons inside the grip keep their own tap behaviour.
+    if (event.target.closest('a, input, textarea, select, [data-quick], [data-goto]')) return;
     if (!metrics) measure();
     drag = {
       id: event.pointerId,
@@ -106,6 +107,7 @@ export function createSheet(sheet, { initial = 'collapsed', onChange } = {}) {
       lastY: event.clientY,
       lastT: performance.now()
     };
+    // Capture so a drag keeps tracking after the finger leaves the grip.
     try {
       grip.setPointerCapture(event.pointerId);
     } catch {
